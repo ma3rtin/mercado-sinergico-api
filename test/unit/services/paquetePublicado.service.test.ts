@@ -1,4 +1,5 @@
 import { PaquetePublicadoService } from "../../../src/services/paquetePublicado.service";
+import { EmailService } from "../../../src/services/email.service";
 import { ESTADO_PAQUETE } from "../../../src/constants/estado-paquete";
 
 jest.mock("../../../src/prisma/client", () => {
@@ -15,6 +16,7 @@ jest.mock("../../../src/prisma/client", () => {
   const mockPaqueteBaseFindUnique = jest.fn();
   const mockPaqueteBaseUpdate = jest.fn();
   const mockZonaFindUnique = jest.fn();
+  const mockPedidoFindMany = jest.fn();
 
   return {
     prisma: {
@@ -50,7 +52,7 @@ jest.mock("../../../src/prisma/client", () => {
       usuario: { findUnique: mockUsuarioFindUnique },
       paqueteBase: { findUnique: mockPaqueteBaseFindUnique, update: mockPaqueteBaseUpdate },
       zona: { findUnique: mockZonaFindUnique },
-      pedido: { findMany: jest.fn().mockResolvedValue([]) },
+      pedido: { findMany: mockPedidoFindMany },
     },
     __mocks: {
       mockTransaction,
@@ -66,6 +68,7 @@ jest.mock("../../../src/prisma/client", () => {
       mockPaqueteBaseFindUnique,
       mockPaqueteBaseUpdate,
       mockZonaFindUnique,
+      mockPedidoFindMany,
     },
   };
 });
@@ -90,6 +93,7 @@ describe("PaquetePublicadoService", () => {
       mockPaqueteBaseFindUnique,
       mockPaqueteBaseUpdate,
       mockZonaFindUnique,
+      mockPedidoFindMany,
     } = require("../../../src/prisma/client").__mocks;
 
     mockPaquetePublicadoFindMany.mockResolvedValue([]);
@@ -104,6 +108,7 @@ describe("PaquetePublicadoService", () => {
     mockPaqueteBaseFindUnique.mockResolvedValue({ id_paquete_base: 1, nombre: "Base", archivado: false, productos: [] });
     mockPaqueteBaseUpdate.mockResolvedValue({});
     mockZonaFindUnique.mockResolvedValue({ id_zona: 1, nombre: "Zona 1" });
+    mockPedidoFindMany.mockResolvedValue([]);
   });
 
   describe("getAll", () => {
@@ -589,6 +594,183 @@ describe("PaquetePublicadoService", () => {
           monto_total: 1500,
         })
       );
+    });
+  });
+
+  describe("notificarCompradores", () => {
+    const ahora = new Date("2026-09-13T15:00:00.000Z");
+    let enviarEmailSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.setSystemTime(ahora);
+      enviarEmailSpy = jest.spyOn(EmailService.prototype, "enviarEmail").mockResolvedValue(true);
+    });
+
+    afterEach(() => {
+      enviarEmailSpy.mockRestore();
+      jest.useRealTimers();
+    });
+
+    it("debería lanzar 404 si el paquete no existe", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue(null);
+
+      await expect(service.notificarCompradores(999)).rejects.toMatchObject({
+        status: 404,
+        message: "Paquete no encontrado",
+      });
+      expect(enviarEmailSpy).not.toHaveBeenCalled();
+    });
+
+    it("debería retornar notificados: 0 sin enviar email ni guardar ultimaNotificacion si no hay compradores activos", async () => {
+      const {
+        mockPaquetePublicadoFindUnique,
+        mockPaquetePublicadoUpdate,
+        mockPedidoFindMany,
+      } = require("../../../src/prisma/client").__mocks;
+
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 1,
+        ultimaNotificacion: null,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+      mockPedidoFindMany.mockResolvedValue([]);
+
+      const resultado = await service.notificarCompradores(1);
+
+      expect(resultado).toEqual({
+        mensaje: "No hay compradores activos para notificar.",
+        notificados: 0,
+      });
+      expect(enviarEmailSpy).not.toHaveBeenCalled();
+      expect(mockPaquetePublicadoUpdate).not.toHaveBeenCalled();
+    });
+
+    it("debería enviar el email deduplicando destinatarios y guardar ultimaNotificacion cuando nunca se notificó", async () => {
+      const {
+        mockPaquetePublicadoFindUnique,
+        mockPaquetePublicadoUpdate,
+        mockPedidoFindMany,
+      } = require("../../../src/prisma/client").__mocks;
+
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 10,
+        ultimaNotificacion: null,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+      mockPedidoFindMany.mockResolvedValue([
+        { usuario: { email: "ana@test.com" } },
+        { usuario: { email: "juan@test.com" } },
+        { usuario: { email: "ana@test.com" } },
+      ]);
+
+      const resultado = await service.notificarCompradores(10);
+
+      expect(enviarEmailSpy).toHaveBeenCalledWith({
+        para: ["ana@test.com", "juan@test.com"],
+        asunto: "Aviso sobre tu pedido - Pack Tech",
+        template: "comprador-aviso-cierre",
+        context: { nombrePaquete: "Pack Tech" },
+      });
+      expect(mockPaquetePublicadoUpdate).toHaveBeenCalledWith({
+        where: { id_paquete_publicado: 10 },
+        data: { ultimaNotificacion: ahora },
+      });
+      expect(resultado).toEqual({
+        mensaje: "Notificación enviada correctamente.",
+        notificados: 2,
+      });
+    });
+
+    it("debería rechazar con 429 indicando horas y minutos restantes si no pasaron 24h", async () => {
+      const {
+        mockPaquetePublicadoFindUnique,
+        mockPaquetePublicadoUpdate,
+      } = require("../../../src/prisma/client").__mocks;
+
+      // Notificado hace 18 h 37 min → faltan 5 h 23 min
+      const hace18h37m = new Date(ahora.getTime() - (18 * 60 + 37) * 60 * 1000);
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 10,
+        ultimaNotificacion: hace18h37m,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+
+      await expect(service.notificarCompradores(10)).rejects.toMatchObject({
+        status: 429,
+        message: "Podés volver a notificar en 5 h 23 min",
+      });
+      expect(enviarEmailSpy).not.toHaveBeenCalled();
+      expect(mockPaquetePublicadoUpdate).not.toHaveBeenCalled();
+    });
+
+    it("debería rechazar con 429 mostrando solo minutos cuando falta menos de 1 hora", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+
+      // Notificado hace 23 h 15 min → faltan 45 min
+      const hace23h15m = new Date(ahora.getTime() - (23 * 60 + 15) * 60 * 1000);
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 10,
+        ultimaNotificacion: hace23h15m,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+
+      await expect(service.notificarCompradores(10)).rejects.toMatchObject({
+        status: 429,
+        message: "Podés volver a notificar en 45 min",
+      });
+      expect(enviarEmailSpy).not.toHaveBeenCalled();
+    });
+
+    it("debería permitir notificar nuevamente cuando ya pasaron al menos 24 horas", async () => {
+      const {
+        mockPaquetePublicadoFindUnique,
+        mockPaquetePublicadoUpdate,
+        mockPedidoFindMany,
+      } = require("../../../src/prisma/client").__mocks;
+
+      const hace24h = new Date(ahora.getTime() - 24 * 60 * 60 * 1000);
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 10,
+        ultimaNotificacion: hace24h,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+      mockPedidoFindMany.mockResolvedValue([{ usuario: { email: "ana@test.com" } }]);
+
+      const resultado = await service.notificarCompradores(10);
+
+      expect(enviarEmailSpy).toHaveBeenCalledTimes(1);
+      expect(mockPaquetePublicadoUpdate).toHaveBeenCalledWith({
+        where: { id_paquete_publicado: 10 },
+        data: { ultimaNotificacion: ahora },
+      });
+      expect(resultado).toEqual({
+        mensaje: "Notificación enviada correctamente.",
+        notificados: 1,
+      });
+    });
+
+    it("debería lanzar 503 y NO guardar ultimaNotificacion si enviarEmail falla (devuelve false)", async () => {
+      const {
+        mockPaquetePublicadoFindUnique,
+        mockPaquetePublicadoUpdate,
+        mockPedidoFindMany,
+      } = require("../../../src/prisma/client").__mocks;
+
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 10,
+        ultimaNotificacion: null,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+      mockPedidoFindMany.mockResolvedValue([{ usuario: { email: "ana@test.com" } }]);
+      enviarEmailSpy.mockResolvedValue(false);
+
+      await expect(service.notificarCompradores(10)).rejects.toMatchObject({
+        status: 503,
+        message: "No se pudo enviar la notificación por correo. Intentá nuevamente más tarde.",
+      });
+      expect(mockPaquetePublicadoUpdate).not.toHaveBeenCalled();
     });
   });
 });

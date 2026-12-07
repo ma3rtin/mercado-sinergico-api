@@ -43,9 +43,23 @@ export class EmailService {
                 throw new Error('Se debe proveer \'template\' o \'cuerpoHtml\'');
             }
 
+            const destinatarios = (Array.isArray(para) ? para : [para])
+                .map((correo) => correo.trim())
+                .filter((correo) => correo.length > 0);
+            const destinatariosUnicos = [...new Set(destinatarios)];
+
+            if (destinatariosUnicos.length === 0) {
+                throw new Error('Se debe proveer al menos un destinatario válido');
+            }
+
+            const camposDestinatarios =
+                destinatariosUnicos.length === 1
+                    ? { to: destinatariosUnicos[0] }
+                    : { to: envs.MAILER_EMAIL, bcc: destinatariosUnicos };
+
             await this.transporter.sendMail({
                 from: envs.MAILER_EMAIL,
-                to: para,
+                ...camposDestinatarios,
                 subject: asunto,
                 html: htmlToSend,
                 attachments: adjuntos,

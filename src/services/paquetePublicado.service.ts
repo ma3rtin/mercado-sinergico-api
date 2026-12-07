@@ -1099,12 +1099,19 @@ export class PaquetePublicadoService {
       return { mensaje: 'No hay compradores activos para notificar.', notificados: 0 };
     }
 
-    await this.emailService.enviarEmail({
+    const enviado = await this.emailService.enviarEmail({
       para: correos,
       asunto: `Aviso sobre tu pedido - ${paquete.paqueteBase?.nombre}`,
       template: 'comprador-aviso-cierre',
       context: { nombrePaquete: paquete.paqueteBase?.nombre },
     });
+
+    if (!enviado) {
+      throw new CustomError(
+        'No se pudo enviar la notificación por correo. Intentá nuevamente más tarde.',
+        503
+      );
+    }
 
     await this.prisma.paquetePublicado.update({
       where: { id_paquete_publicado: id },
