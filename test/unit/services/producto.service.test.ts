@@ -216,7 +216,7 @@ describe("ProductoService", () => {
       ["mas-stock", { stock: "desc" }],
     ])("traduce el orden '%s' a la cláusula de prisma correcta", async (orden, esperado) => {
       const { mockProductoFindMany } = require("../../../src/prisma/client").__mocks;
-      await service.getAll(undefined, 0, 10, false, undefined, undefined, undefined, undefined, undefined, orden as string);
+      await service.getAll(undefined, 0, 10, false, undefined, undefined, undefined, undefined, orden as string);
       expect(mockProductoFindMany).toHaveBeenCalledWith(
         expect.objectContaining({ orderBy: [esperado, { id_producto: "asc" }] })
       );
@@ -224,7 +224,7 @@ describe("ProductoService", () => {
 
     it("agrega el id como desempate para que la paginación sea estable", async () => {
       const { mockProductoFindMany } = require("../../../src/prisma/client").__mocks;
-      await service.getAll(undefined, 0, 10, false, undefined, undefined, undefined, undefined, undefined, "precio-asc");
+      await service.getAll(undefined, 0, 10, false, undefined, undefined, undefined, undefined, "precio-asc");
       const orderBy = mockProductoFindMany.mock.calls[0][0].orderBy;
       expect(orderBy).toHaveLength(2);
       expect(orderBy[1]).toEqual({ id_producto: "asc" });
@@ -232,7 +232,7 @@ describe("ProductoService", () => {
 
     it("cae al orden por defecto si el valor es desconocido", async () => {
       const { mockProductoFindMany } = require("../../../src/prisma/client").__mocks;
-      await service.getAll(undefined, 0, 10, false, undefined, undefined, undefined, undefined, undefined, "no-existe");
+      await service.getAll(undefined, 0, 10, false, undefined, undefined, undefined, undefined, "no-existe");
       expect(mockProductoFindMany).toHaveBeenCalledWith(
         expect.objectContaining({ orderBy: [{ id_producto: "asc" }] })
       );
@@ -404,39 +404,19 @@ describe("ProductoService", () => {
 
   describe("construirWhereProductos", () => {
     // El filtrado por archivado/categoría/marca/precio ya está cubierto por
-    // los tests de getAll y countAll (usan esta misma función); acá sólo lo
-    // que esos tests no pueden probar fácil: la regla de zona, y que ambos
-    // métodos efectivamente compartan el resultado.
-    const construir = (...args: any[]) => (service as any).construirWhereProductos(...args);
-
-    it("el filtro de zona exige estado ACTIVO, no archivado y fecha_fin vigente, y se aplica aunque venga includeArchived", () => {
-      const where = construir(undefined, true, undefined, undefined, undefined, undefined, [7]);
-      expect(where.paquetes.some.paqueteBase.publicados.some).toEqual({
-        estadoId: ESTADO_PAQUETE.ACTIVO,
-        archivado: false,
-        fecha_fin: { gte: expect.any(Date) },
-        zonaId: { in: [7] },
-      });
-    });
-
+    // los tests de getAll y countAll (usan esta misma función); acá se verifica
+    // que ambos métodos compartan exactamente el mismo filtro.
     it("getAll y countAll arman el mismo where para los mismos parámetros (smoke test)", async () => {
-      // Reloj fijo: construirWhereProductos llama a `new Date()` una vez por
-      // invocación, y dos Date "iguales" a milisegundos de diferencia no
-      // pasan toEqual.
-      jest.useFakeTimers().setSystemTime(new Date("2024-01-01T00:00:00Z"));
-
       const { mockProductoFindMany, mockProductoCount } = require("../../../src/prisma/client").__mocks;
       mockProductoFindMany.mockResolvedValue([]);
       mockProductoCount.mockResolvedValue(0);
 
-      await service.getAll(undefined, 0, 10, false, [1], [2], 100, 500, [7]);
-      await service.countAll(undefined, false, [1], [2], 100, 500, [7]);
+      await service.getAll(undefined, 0, 10, false, [1], [2], 100, 500);
+      await service.countAll(undefined, false, [1], [2], 100, 500);
 
       const whereDeGetAll = mockProductoFindMany.mock.calls[0][0].where;
       const whereDeCountAll = mockProductoCount.mock.calls[0][0].where;
       expect(whereDeGetAll).toEqual(whereDeCountAll);
-
-      jest.useRealTimers();
     });
   });
 

@@ -32,16 +32,13 @@ export class ProductoService {
 
   // Compartido por getAll y countAll: si se desincronizan, el total de la
   // paginación deja de coincidir con lo que realmente se lista.
-  // includeArchived sólo controla el archivado; el filtro de zona se aplica
-  // siempre que vengan zonas, lo pida o no el admin (nadie combina hoy los dos).
   private construirWhereProductos(
     name?: string,
     includeArchived = false,
     categorias?: number[],
     marcas?: number[],
     precioMin?: number,
-    precioMax?: number,
-    zonas?: number[]
+    precioMax?: number
   ): Prisma.ProductoWhereInput {
     const where: Prisma.ProductoWhereInput = {};
     if (name) {
@@ -65,22 +62,6 @@ export class ProductoService {
         where.precio.lte = precioMax;
       }
     }
-    if (zonas && zonas.length > 0) {
-      where.paquetes = {
-        some: {
-          paqueteBase: {
-            publicados: {
-              some: {
-                estadoId: ESTADO_PAQUETE.ACTIVO,
-                archivado: false,
-                fecha_fin: { gte: new Date() },
-                zonaId: { in: zonas }
-              }
-            }
-          }
-        }
-      };
-    }
     return where;
   }
 
@@ -93,11 +74,10 @@ export class ProductoService {
     marcas?: number[],
     precioMin?: number,
     precioMax?: number,
-    zonas?: number[],
     orden?: string
   ) {
     const where = this.construirWhereProductos(
-      name, includeArchived, categorias, marcas, precioMin, precioMax, zonas
+      name, includeArchived, categorias, marcas, precioMin, precioMax
     );
 
     const productos = await this.prisma.producto.findMany({
@@ -112,7 +92,7 @@ export class ProductoService {
           select: { variantes: true },
         },
         // Conteo de paquetes publicados ACTIVOS que contienen este producto.
-        // Mismo criterio que el filtro de zonas: ACTIVO, no archivado, en vigencia.
+        // Criterio vigente: ACTIVO, no archivado, en vigencia.
         paquetes: {
           select: {
             paqueteBase: {
@@ -180,11 +160,10 @@ export class ProductoService {
     categorias?: number[],
     marcas?: number[],
     precioMin?: number,
-    precioMax?: number,
-    zonas?: number[]
+    precioMax?: number
   ): Promise<number> {
     const where = this.construirWhereProductos(
-      name, includeArchived, categorias, marcas, precioMin, precioMax, zonas
+      name, includeArchived, categorias, marcas, precioMin, precioMax
     );
     return this.prisma.producto.count({ where });
   }

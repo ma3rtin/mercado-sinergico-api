@@ -76,7 +76,7 @@ describe("ProductoController", () => {
 
       expect(mockProductoService.getAll).toHaveBeenCalledWith(
         undefined, undefined, undefined, false,
-        undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined,
         "precio-asc"
       );
     });
@@ -87,7 +87,7 @@ describe("ProductoController", () => {
       await controller.getProductos(mockRequest as Request, mockResponse as Response, next);
 
       const args = mockProductoService.getAll.mock.calls[0];
-      expect(args[9]).toBeUndefined();
+      expect(args[8]).toBeUndefined();
     });
 
     it("no rompe con un orden desconocido: responde 200 y delega al service", async () => {
