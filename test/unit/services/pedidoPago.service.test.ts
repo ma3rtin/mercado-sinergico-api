@@ -32,6 +32,7 @@ describe("PedidoPagoService", () => {
   let mercadoPagoService: {
     crearPreferencia: jest.Mock;
     obtenerPago: jest.Mock;
+    reembolsarPago: jest.Mock;
   };
 
   beforeEach(() => {
@@ -41,6 +42,7 @@ describe("PedidoPagoService", () => {
     mercadoPagoService = {
       crearPreferencia: jest.fn(),
       obtenerPago: jest.fn(),
+      reembolsarPago: jest.fn(),
     };
     service = new PedidoPagoService(mercadoPagoService as never);
   });
@@ -703,6 +705,190 @@ describe("PedidoPagoService", () => {
         where: { id_paquete_publicado: 200 },
         data: { cant_productos_reservados: 3 }, // 5 - 2
       });
+    });
+
+    it("para pedido SINERGICO: no marca REEMBOLSADO si falla el reembolso en MP", async () => {
+      mocks.mockPedidoFindUnique.mockResolvedValue({
+        id_pedido: 78,
+        usuarioId: 10,
+        estadoId: ESTADO_PEDIDO.PAGADO,
+        paymentId: "9911",
+        paquetePublicadoId: 200,
+        detalles: [{ productoId: 88, varianteId: null, cantidad: 2 }],
+        paquetePublicado: {
+          estadoId: ESTADO_PAQUETE.ACTIVO,
+          tipo: "SINERGICO",
+          cant_productos_reservados: 2,
+        },
+      });
+      mercadoPagoService.reembolsarPago.mockRejectedValue(new Error("MP timeout"));
+
+      await expect(service.reembolsarPedidoIndividual(78, 10)).rejects.toThrow(
+        "Error al procesar el reembolso con Mercado Pago"
+      );
+      expect(mocks.mockTransaction).not.toHaveBeenCalled();
+    });
+
+    it("para pedido SINERGICO: rechaza si MP devuelve estado rejected en el reembolso", async () => {
+      mocks.mockPedidoFindUnique.mockResolvedValue({
+        id_pedido: 79,
+        usuarioId: 10,
+        estadoId: ESTADO_PEDIDO.PAGADO,
+        paymentId: "9912",
+        paquetePublicadoId: 200,
+        detalles: [{ productoId: 88, varianteId: null, cantidad: 1 }],
+        paquetePublicado: {
+          estadoId: ESTADO_PAQUETE.ACTIVO,
+          tipo: "SINERGICO",
+          cant_productos_reservados: 1,
+        },
+      });
+      mercadoPagoService.reembolsarPago.mockResolvedValue({ status: "rejected" });
+
+      await expect(service.reembolsarPedidoIndividual(79, 10)).rejects.toThrow(
+        "Error al procesar el reembolso con Mercado Pago"
+      );
+      expect(mocks.mockTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("consistencia de reembolsos y webhooks en SINERGICO", () => {
+    it("cancelarPaqueteYReembolsar NO marca REEMBOLSADO si falla MP y solo actualiza los reembolsos exitosos", async () => {
+      const mockPaqueteFindUnique = jest.fn().mockResolvedValue({
+        id_paquete_publicado: 101,
+        tipo: "SINERGICO",
+        estadoId: ESTADO_PAQUETE.ACTIVO,
+        cant_productos_reservados: 5,
+        pedidos: [
+          {
+            id_pedido: 1,
+            estadoId: ESTADO_PEDIDO.PAGADO,
+            paymentId: "111",
+            detalles: [{ cantidad: 2 }],
+          },
+          {
+            id_pedido: 2,
+            estadoId: ESTADO_PEDIDO.PAGADO,
+            paymentId: "222",
+            detalles: [{ cantidad: 3 }],
+          },
+        ],
+      });
+
+      (service as any).prisma.paquetePublicado = {
+        findUnique: mockPaqueteFindUnique,
+      };
+
+      mercadoPagoService.reembolsarPago
+        .mockResolvedValueOnce({ id: 1, status: "approved" })
+        .mockRejectedValueOnce(new Error("MP 500"));
+
+      const mockPedidoUpdate = jest.fn().mockResolvedValue({});
+      const mockPaqueteUpdate = jest.fn().mockResolvedValue({});
+      const tx = {
+        pedido: { update: mockPedidoUpdate },
+        paquetePublicado: { update: mockPaqueteUpdate },
+      };
+      mocks.mockTransaction.mockImplementation(async (callback) => callback(tx));
+
+      await expect(service.cancelarPaqueteYReembolsar(101)).rejects.toThrow(
+        "No se pudieron reembolsar 1 pedido(s) en Mercado Pago (pedidos: 2)"
+      );
+
+      // Solo marcó como REEMBOLSADO el pedido 1; el pedido 2 jamás pasó a REEMBOLSADO
+      expect(mockPedidoUpdate).toHaveBeenCalledTimes(1);
+      expect(mockPedidoUpdate).toHaveBeenCalledWith({
+        where: { id_pedido: 1 },
+        data: { estadoId: ESTADO_PEDIDO.REEMBOLSADO },
+      });
+
+      // El paquete NO pasó a CANCELADO y solo descontó los 2 productos del pedido 1
+      expect(mockPaqueteUpdate).toHaveBeenCalledWith({
+        where: { id_paquete_publicado: 101 },
+        data: { cant_productos_reservados: 3 },
+      });
+    });
+
+    it("cancelarPaqueteYReembolsar marca PAGADO como REEMBOLSADO y PENDIENTE como CANCELADO cuando todo sale bien", async () => {
+      const mockPaqueteFindUnique = jest.fn().mockResolvedValue({
+        id_paquete_publicado: 102,
+        tipo: "SINERGICO",
+        estadoId: ESTADO_PAQUETE.ACTIVO,
+        cant_productos_reservados: 2,
+        pedidos: [
+          {
+            id_pedido: 10,
+            estadoId: ESTADO_PEDIDO.PAGADO,
+            paymentId: "555",
+            detalles: [{ cantidad: 2 }],
+          },
+          {
+            id_pedido: 11,
+            estadoId: ESTADO_PEDIDO.PENDIENTE,
+            paymentId: null,
+            detalles: [{ cantidad: 1 }],
+          },
+        ],
+      });
+
+      (service as any).prisma.paquetePublicado = {
+        findUnique: mockPaqueteFindUnique,
+      };
+      mercadoPagoService.reembolsarPago.mockResolvedValue({ id: 9, status: "approved" });
+
+      const mockPedidoUpdate = jest.fn().mockResolvedValue({});
+      const mockPaqueteUpdate = jest.fn().mockResolvedValue({});
+      const tx = {
+        pedido: { update: mockPedidoUpdate },
+        paquetePublicado: { update: mockPaqueteUpdate },
+      };
+      mocks.mockTransaction.mockImplementation(async (callback) => callback(tx));
+
+      const result = await service.cancelarPaqueteYReembolsar(102);
+
+      expect(result.message).toBe("Paquete cancelado y dinero reembolsado");
+      expect(mockPedidoUpdate).toHaveBeenCalledWith({
+        where: { id_pedido: 10 },
+        data: { estadoId: ESTADO_PEDIDO.REEMBOLSADO },
+      });
+      expect(mockPedidoUpdate).toHaveBeenCalledWith({
+        where: { id_pedido: 11 },
+        data: { estadoId: ESTADO_PEDIDO.CANCELADO },
+      });
+      expect(mockPaqueteUpdate).toHaveBeenCalledWith({
+        where: { id_paquete_publicado: 102 },
+        data: {
+          estadoId: ESTADO_PAQUETE.CANCELADO,
+          cant_productos_reservados: 0,
+        },
+      });
+    });
+
+    it("confirmarPago no degrada a PENDIENTE un pedido ya PAGADO si llega un webhook rejected tardío", async () => {
+      const mockPedidoUpdate = jest.fn();
+      const mockPedidoUpdateMany = jest.fn();
+      (service as any).prisma.pedido.update = mockPedidoUpdate;
+      (service as any).prisma.pedido.updateMany = mockPedidoUpdateMany;
+
+      mercadoPagoService.obtenerPago.mockResolvedValue({
+        id: 500,
+        status: "rejected",
+        external_reference: "1",
+      });
+      mocks.mockPedidoFindUnique.mockResolvedValue({
+        id_pedido: 1,
+        usuarioId: 10,
+        estadoId: ESTADO_PEDIDO.PAGADO,
+        paquetePublicadoId: 20,
+        detalles: [],
+        paquetePublicado: { tipo: "SINERGICO", cant_productos: null },
+      });
+
+      const resultado = await service.confirmarPago(500);
+
+      expect(resultado).toEqual({ pedidoId: 1, status: "rejected" });
+      expect(mockPedidoUpdate).not.toHaveBeenCalled();
+      expect(mockPedidoUpdateMany).not.toHaveBeenCalled();
     });
   });
 });

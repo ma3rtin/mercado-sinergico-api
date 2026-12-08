@@ -831,6 +831,14 @@ export class PaquetePublicadoService {
     });
     if (!paquete) throw new CustomError('Paquete no encontrado', 404);
 
+    if (paquete.estadoId === ESTADO_PAQUETE.COMPLETO) {
+      return { message: 'El paquete ya se encuentra completo', id };
+    }
+
+    if (paquete.estadoId !== undefined && paquete.estadoId !== ESTADO_PAQUETE.ACTIVO) {
+      throw new CustomError('Solo se puede marcar como completo un paquete Activo', 400);
+    }
+
     await this.prisma.paquetePublicado.update({
       where: { id_paquete_publicado: id },
       data: { estadoId: ESTADO_PAQUETE.COMPLETO },
@@ -1030,6 +1038,20 @@ export class PaquetePublicadoService {
    * Puede ser llamado desde el admin o desde el cron automático.
    */
   async cancelarYReembolsar(id: number) {
+    const paqueteExistente = await this.prisma.paquetePublicado.findUnique({
+      where: { id_paquete_publicado: id },
+      include: { paqueteBase: true },
+    });
+    if (!paqueteExistente) throw new CustomError('Paquete no encontrado', 404);
+
+    if (paqueteExistente.estadoId === ESTADO_PAQUETE.CANCELADO) {
+      return paqueteExistente;
+    }
+
+    if (paqueteExistente.estadoId === ESTADO_PAQUETE.ENTREGADO) {
+      throw new CustomError('No se puede cancelar un paquete ya entregado', 400);
+    }
+
     // Obtener correos antes de cancelar
     const pedidosAfectados = await this.prisma.pedido.findMany({
       where: {
