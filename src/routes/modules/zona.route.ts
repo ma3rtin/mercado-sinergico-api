@@ -15,7 +15,7 @@ const soloAdmin = [authMiddleware, rolMiddleware(['Administrador'])];
 zonaRouter.get('/', controller.getAll.bind(controller));
 zonaRouter.get('/:id', controller.getById.bind(controller));
 zonaRouter.post('/', ...soloAdmin, validarDto(ZonaDTO), controller.create.bind(controller));
-zonaRouter.put('/:id', ...soloAdmin, controller.update.bind(controller));
+zonaRouter.put('/:id', ...soloAdmin, validarDto(ZonaDTO), controller.update.bind(controller));
 zonaRouter.delete('/:id', ...soloAdmin, controller.delete.bind(controller));
 
 zonaRouter.use('/:id/localidades', localidadRouter);

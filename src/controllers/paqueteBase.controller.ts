@@ -4,6 +4,7 @@ import { PaqueteBaseDTO, TipoPaquete } from '../dtos/paquete/paqueteBase.dto.js'
 import { ImagenService } from '../services/imagen.service.js';
 import { CustomError } from '../errors/custom.error.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { esAdminRequest } from '../utils/auth.js';
 
 export class PaqueteController {
   constructor(
@@ -12,7 +13,11 @@ export class PaqueteController {
   ) { }
 
   public getAll = asyncHandler(async (req: Request, res: Response) => {
-    const includeArchived = req.query.includeArchived === 'true';
+    const esAdmin = esAdminRequest(req);
+    if (!esAdmin && req.query.includeArchived === 'true') {
+      return res.status(403).json({ message: 'Acceso denegado' });
+    }
+    const includeArchived = esAdmin && req.query.includeArchived === 'true';
     const paquetes = await this.paqueteService.getAll(includeArchived);
     if (!paquetes) throw new CustomError('Paquetes no encontrados', 404);
 

@@ -3,21 +3,22 @@ import { PaquetePublicadoService } from '../services/paquetePublicado.service.js
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { parseEnteroPositivo } from '../utils/numeros.js';
 import { CustomError } from '../errors/custom.error.js';
+import { esAdminRequest } from '../utils/auth.js';
 
 export class PaquetePublicadoController {
   constructor(private service: PaquetePublicadoService) { }
 
-  getAll = asyncHandler(async (req: Request, res: Response) => {
-    const includeArchived = req.query.includeArchived === 'true';
+  private async listarPaquetes(req: Request, res: Response, esAdmin: boolean) {
+    const includeArchived = esAdmin && req.query.includeArchived === 'true';
     // El admin necesita ver tambien los paquetes ya cerrados (Completo,
     // Confirmado, Entregado, Cancelado), que el listado publico esconde.
-    const incluirCerrados = req.query.incluirCerrados === 'true';
+    const incluirCerrados = esAdmin && req.query.incluirCerrados === 'true';
 
     const pageVal = req.query.page;
     const limitVal = req.query.limit;
 
-    let page = pageVal ? parseInt(pageVal as string, 10) : undefined;
-    let limit = limitVal ? parseInt(limitVal as string, 10) : undefined;
+    const page = pageVal ? parseInt(pageVal as string, 10) : undefined;
+    const limit = limitVal ? parseInt(limitVal as string, 10) : undefined;
 
     // Validaciones
     if (pageVal !== undefined && (isNaN(page!) || page! < 1)) {
@@ -58,7 +59,8 @@ export class PaquetePublicadoController {
       tiposPaquete,
       estados,
       orden,
-      incluirCerrados
+      incluirCerrados,
+      esAdmin
     );
 
     if (!paquetes) throw new CustomError('Paquetes no encontrados', 404);
@@ -77,19 +79,39 @@ export class PaquetePublicadoController {
       res.setHeader('Access-Control-Expose-Headers', 'X-Total-Count');
     }
 
-    res.status(200).json(paquetes);
-  });
+    return res.status(200).json(paquetes);
+  }
 
-  getById = asyncHandler(async (req: Request, res: Response) => {
+  private async obtenerPaquetePorId(req: Request, res: Response, esAdmin: boolean) {
     const { id } = req.params;
     const idNum = Number(id);
     if (!id || isNaN(idNum))
       throw new CustomError('Id de paquete no proporcionado o inválido', 400);
 
-    const paquete = await this.service.getById(idNum);
+    const paquete = await this.service.getById(idNum, esAdmin);
     if (!paquete) throw new CustomError('Paquete no encontrado', 404);
 
     res.status(200).json(paquete);
+  }
+
+  getAll = asyncHandler(async (req: Request, res: Response) => {
+    const esAdmin = esAdminRequest(req);
+    if (!esAdmin && (req.query.includeArchived === 'true' || req.query.incluirCerrados === 'true')) {
+      return res.status(403).json({ message: 'Acceso denegado' });
+    }
+    return this.listarPaquetes(req, res, esAdmin);
+  });
+
+  getAllAdmin = asyncHandler(async (req: Request, res: Response) => {
+    return this.listarPaquetes(req, res, true);
+  });
+
+  getById = asyncHandler(async (req: Request, res: Response) => {
+    return this.obtenerPaquetePorId(req, res, esAdminRequest(req));
+  });
+
+  getByIdAdmin = asyncHandler(async (req: Request, res: Response) => {
+    return this.obtenerPaquetePorId(req, res, true);
   });
 
   create = asyncHandler(async (req: Request, res: Response) => {

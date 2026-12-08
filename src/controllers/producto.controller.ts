@@ -5,6 +5,7 @@ import { ImagenService } from '../services/imagen.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { parseEnteroPositivo, parsePrecio } from '../utils/numeros.js';
 import { CustomError } from '../errors/custom.error.js';
+import { esAdminRequest } from '../utils/auth.js';
 
 export class ProductoController {
   constructor(
@@ -31,7 +32,11 @@ export class ProductoController {
 
   public getProductos = asyncHandler(async (req: Request, res: Response) => {
     const name = req.query.name as string | undefined;
-    const includeArchived = req.query.includeArchived === 'true';
+    const esAdmin = esAdminRequest(req);
+    if (!esAdmin && req.query.includeArchived === 'true') {
+      return res.status(403).json({ message: 'Acceso denegado' });
+    }
+    const includeArchived = esAdmin && req.query.includeArchived === 'true';
 
     const pageVal = req.query.page;
     const limitVal = req.query.limit;
@@ -218,7 +223,11 @@ export class ProductoController {
       const search = String(req.query.search || '').trim();
       const offset = Number(req.query.offset || 0);
       const limit = Number(req.query.limit || 10);
-      const includeArchived = req.query.includeArchived === 'true';
+      const esAdmin = esAdminRequest(req);
+      if (!esAdmin && req.query.includeArchived === 'true') {
+        return res.status(403).json({ message: 'Acceso denegado' });
+      }
+      const includeArchived = esAdmin && req.query.includeArchived === 'true';
 
       const productos = await this.productoService.getAll(
         search.length > 0 ? search : undefined,
