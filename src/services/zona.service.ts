@@ -37,7 +37,7 @@ export class ZonaService {
     return zona;
   }
 
-  async update(id: number, data: { nombre?: string }) {
+  async update(id: number, data: { nombre?: string; localidades?: number[] }) {
     // Validación: que la zona exista
     const zona = await this.prisma.zona.findUnique({ where: { id_zona: id } });
     if (!zona) throw new CustomError('Zona con id ' + id + ' no encontrada', 404);
@@ -48,13 +48,23 @@ export class ZonaService {
         where: { nombre: data.nombre },
       });
       if (duplicate && duplicate.id_zona !== id) {
-        throw new CustomError('Ya existe otra zona con ese nombre');
+        throw new CustomError('Ya existe otra zona con ese nombre', 409);
       }
     }
 
     return this.prisma.zona.update({
       where: { id_zona: id },
-      data,
+      data: {
+        ...(data.nombre !== undefined && { nombre: data.nombre }),
+        ...(Array.isArray(data.localidades) && {
+          localidades: {
+            deleteMany: {},
+            create: data.localidades.map((localidadId) => ({
+              localidadId: Number(localidadId),
+            })),
+          },
+        }),
+      },
     });
   }
 

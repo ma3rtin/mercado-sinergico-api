@@ -92,6 +92,35 @@ export class PaquetePublicadoService {
     };
   }
 
+  /**
+   * Elimina datos administrativos/personales (pedidos de compradores y
+   * recaudación total) de las respuestas destinadas al público general.
+   */
+  private _sanitizarPublico<T extends Record<string, unknown>>(paquete: T) {
+    if (!paquete) return paquete;
+    const { pedidos: _pedidos, monto_total: _montoTotal, ...publico } = paquete;
+    return publico;
+  }
+
+  private get _includePedidosPublico() {
+    return {
+      select: {
+        estadoId: true,
+        usuarioId: true,
+        detalles: { select: { cantidad: true } },
+      },
+    };
+  }
+
+  private get _includePedidosAdmin() {
+    return {
+      include: {
+        usuario: { select: { id: true, nombre: true, email: true } },
+        detalles: true,
+      },
+    };
+  }
+
   // ─── Include estándar para includes completos ────────────────────────────────
 
   private get _includeCompleto() {
@@ -99,12 +128,7 @@ export class PaquetePublicadoService {
       paqueteBase: { include: { marca: true, categoria: true } },
       zona: true,
       estado: true,
-      pedidos: {
-        include: {
-          usuario: { select: { id: true, nombre: true, email: true } },
-          detalles: true,
-        },
-      },
+      pedidos: this._includePedidosAdmin,
     };
   }
 
@@ -120,7 +144,8 @@ export class PaquetePublicadoService {
     tiposPaquete?: string[],
     estados?: string[],
     orden?: string,
-    incluirCerrados = false
+    incluirCerrados = false,
+    esAdmin = false
   ) {
     const where: Prisma.PaquetePublicadoWhereInput = {};
     if (!includeArchived) {
@@ -211,15 +236,13 @@ export class PaquetePublicadoService {
         },
         zona: true,
         estado: true,
-        pedidos: {
-          include: {
-            usuario: { select: { id: true, nombre: true, email: true } },
-            detalles: true,
-          },
-        },
+        pedidos: esAdmin ? this._includePedidosAdmin : this._includePedidosPublico,
       },
     });
-    return paquetes.map((p) => this._mapComputedFields(p as PaqueteComputable));
+    return paquetes.map((p) => {
+      const mapeado = this._mapComputedFields(p as PaqueteComputable);
+      return esAdmin ? mapeado : this._sanitizarPublico(mapeado);
+    });
   }
 
   async countAll(
@@ -305,7 +328,7 @@ export class PaquetePublicadoService {
     return this.prisma.paquetePublicado.count({ where });
   }
 
-  async getById(id: number) {
+  async getById(id: number, esAdmin = false) {
     const paquete = await this.prisma.paquetePublicado.findUnique({
       where: { id_paquete_publicado: id },
       include: {
@@ -322,23 +345,35 @@ export class PaquetePublicadoService {
         },
         zona: true,
         estado: true,
-        pedidos: {
-          include: {
-            usuario: { select: { id: true, nombre: true, email: true } },
-            estado: true,
-            detalles: {
+        pedidos: esAdmin
+          ? {
               include: {
-                producto: { include: { imagenes: true } },
+                usuario: { select: { id: true, nombre: true, email: true } },
+                estado: true,
+                detalles: {
+                  include: {
+                    producto: { include: { imagenes: true } },
+                  },
+                },
               },
-            },
-          },
-        },
+            }
+          : this._includePedidosPublico,
       },
     });
 
     if (!paquete) return null;
+    if (!esAdmin && paquete.archivado === true) return null;
 
     const { pedidos, ...rest } = paquete;
+    if (!esAdmin) {
+      const mapeado = this._mapComputedFields({
+        ...rest,
+        pedidos,
+        descuento: rest.descuento ?? 0,
+      } as PaqueteComputable);
+      return this._sanitizarPublico(mapeado);
+    }
+
     const mappedPedidos = pedidos.map((p) => {
       const pRecord = p as PedidoComputable;
       const { detalles, ...pRest } = pRecord;
@@ -389,7 +424,7 @@ export class PaquetePublicadoService {
 
     const ahora = new Date();
 
-    return this.prisma.paquetePublicado.findMany({
+    const paquetes = await this.prisma.paquetePublicado.findMany({
       where: {
         zonaId: { in: zonaIds },
         estadoId: ESTADO_PAQUETE.ACTIVO,
@@ -408,6 +443,7 @@ export class PaquetePublicadoService {
         estado: true,
       },
     });
+    return paquetes.map((p) => this._sanitizarPublico(p as unknown as Record<string, unknown>));
   }
 
   async getByProductId(productId: number) {
@@ -425,7 +461,9 @@ export class PaquetePublicadoService {
       },
     });
 
-    return paquetes.map((p) => this._mapComputedFields(p as PaqueteComputable));
+    return paquetes.map((p) =>
+      this._sanitizarPublico(this._mapComputedFields(p as PaqueteComputable))
+    );
   }
 
   async getPorCerrarse() {
@@ -445,17 +483,14 @@ export class PaquetePublicadoService {
         paqueteBase: { include: { marca: true, categoria: true } },
         zona: { select: { nombre: true, id_zona: true } },
         estado: { select: { nombre: true, id_estado: true } },
-        pedidos: {
-          include: {
-            usuario: { select: { id: true, nombre: true, email: true } },
-            detalles: true,
-          },
-        },
+        pedidos: this._includePedidosPublico,
       },
       orderBy: { fecha_fin: 'asc' },
     });
 
-    return paquetes.map((p) => this._mapComputedFields(p as PaqueteComputable));
+    return paquetes.map((p) =>
+      this._sanitizarPublico(this._mapComputedFields(p as PaqueteComputable))
+    );
   }
 
   async getRelacionados(id: number) {
@@ -476,9 +511,6 @@ export class PaquetePublicadoService {
         paqueteBase: { include: { marca: true, categoria: true } },
         zona: true,
         estado: true,
-        pedidos: {
-          include: { usuario: { select: { id: true, nombre: true, email: true } } },
-        },
       },
     });
 
@@ -494,7 +526,9 @@ export class PaquetePublicadoService {
     });
 
     scored.sort((a, b) => b.score - a.score);
-    return scored.slice(0, 4).map((x) => x.paquete);
+    return scored
+      .slice(0, 4)
+      .map((x) => this._sanitizarPublico(x.paquete as unknown as Record<string, unknown>));
   }
 
   // ─── Mutaciones ───────────────────────────────────────────────────────────────
