@@ -43,6 +43,15 @@ function construirOrderByPaquetes(
 
 const COOLDOWN_NOTIFICACION_MS = 24 * 60 * 60 * 1000;
 
+// "Involucrados": Pagado (2), En preparación (4), En camino (5), Recibido (6), Reservado (7)
+const ESTADOS_PEDIDO_ACTIVOS: number[] = [
+  ESTADO_PEDIDO.PAGADO,
+  ESTADO_PEDIDO.EN_PREPARACION,
+  ESTADO_PEDIDO.EN_CAMINO,
+  ESTADO_PEDIDO.RECIBIDO,
+  ESTADO_PEDIDO.RESERVADO,
+];
+
 function formatearTiempoRestante(ms: number): string {
   const totalMinutos = Math.ceil(ms / 60000);
   const horas = Math.floor(totalMinutos / 60);
@@ -61,16 +70,8 @@ export class PaquetePublicadoService {
   private _mapComputedFields<T extends PaqueteComputable>(paquete: T) {
     if (!paquete) return paquete;
 
-    // "Involucrados": Pagado (2), En preparación (4), En camino (5), Recibido (6), Reservado (7)
-    const estadosActivos: number[] = [
-      ESTADO_PEDIDO.PAGADO,
-      ESTADO_PEDIDO.EN_PREPARACION,
-      ESTADO_PEDIDO.EN_CAMINO,
-      ESTADO_PEDIDO.RECIBIDO,
-      ESTADO_PEDIDO.RESERVADO,
-    ];
     const pedidosActivos = (paquete.pedidos || []).filter(
-      (p) => p.estadoId && estadosActivos.includes(p.estadoId as number)
+      (p) => p.estadoId && ESTADOS_PEDIDO_ACTIVOS.includes(p.estadoId as number)
     );
 
     const usuariosIds = new Set(pedidosActivos.map((p) => p.usuario?.id || p.usuarioId));
@@ -99,6 +100,22 @@ export class PaquetePublicadoService {
         pedidosIncluidos ? reservados : (paquete.cant_productos_reservados || 0)
       ),
       monto_total: recaudacion > 0 ? recaudacion : paquete.monto_total
+    };
+  }
+
+  private _omitPedidos<T extends { pedidos?: unknown }>(paquete: T): Omit<T, 'pedidos'> {
+    const { pedidos: _pedidos, ...sinPedidos } = paquete;
+    return sinPedidos;
+  }
+
+  private get _selectPedidosMetricas() {
+    return {
+      select: {
+        estadoId: true,
+        usuarioId: true,
+        monto_total: true,
+        detalles: { select: { cantidad: true } },
+      },
     };
   }
 
@@ -221,15 +238,10 @@ export class PaquetePublicadoService {
         },
         zona: true,
         estado: true,
-        pedidos: {
-          include: {
-            usuario: { select: { id: true, nombre: true, email: true } },
-            detalles: true,
-          },
-        },
+        pedidos: this._selectPedidosMetricas,
       },
     });
-    return paquetes.map((p) => this._mapComputedFields(p as PaqueteComputable));
+    return paquetes.map((p) => this._omitPedidos(this._mapComputedFields(p as PaqueteComputable)));
   }
 
   async countAll(
@@ -315,7 +327,7 @@ export class PaquetePublicadoService {
     return this.prisma.paquetePublicado.count({ where });
   }
 
-  async getById(id: number) {
+  async getById(id: number, incluirPedidos = false) {
     const paquete = await this.prisma.paquetePublicado.findUnique({
       where: { id_paquete_publicado: id },
       include: {
@@ -332,24 +344,36 @@ export class PaquetePublicadoService {
         },
         zona: true,
         estado: true,
-        pedidos: {
-          include: {
-            usuario: { select: { id: true, nombre: true, email: true } },
-            estado: true,
-            detalles: {
+        pedidos: incluirPedidos
+          ? {
               include: {
-                producto: { include: { imagenes: true } },
+                usuario: { select: { id: true, nombre: true, email: true } },
+                estado: true,
+                detalles: {
+                  include: {
+                    producto: { include: { imagenes: true } },
+                  },
+                },
               },
-            },
-          },
-        },
+            }
+          : this._selectPedidosMetricas,
       },
     });
 
     if (!paquete) return null;
 
     const { pedidos, ...rest } = paquete;
-    const mappedPedidos = pedidos.map((p) => {
+    if (!incluirPedidos) {
+      return this._omitPedidos(
+        this._mapComputedFields({
+          ...rest,
+          pedidos,
+          descuento: rest.descuento ?? 0,
+        } as PaqueteComputable)
+      );
+    }
+
+    const mappedPedidos = (pedidos || []).map((p) => {
       const pRecord = p as PedidoComputable;
       const { detalles, ...pRest } = pRecord;
       return { ...pRest, pedidoProductos: detalles };
@@ -455,17 +479,12 @@ export class PaquetePublicadoService {
         paqueteBase: { include: { marca: true, categoria: true } },
         zona: { select: { nombre: true, id_zona: true } },
         estado: { select: { nombre: true, id_estado: true } },
-        pedidos: {
-          include: {
-            usuario: { select: { id: true, nombre: true, email: true } },
-            detalles: true,
-          },
-        },
+        pedidos: this._selectPedidosMetricas,
       },
       orderBy: { fecha_fin: 'asc' },
     });
 
-    return paquetes.map((p) => this._mapComputedFields(p as PaqueteComputable));
+    return paquetes.map((p) => this._omitPedidos(this._mapComputedFields(p as PaqueteComputable)));
   }
 
   async getRelacionados(id: number) {
@@ -486,9 +505,6 @@ export class PaquetePublicadoService {
         paqueteBase: { include: { marca: true, categoria: true } },
         zona: true,
         estado: true,
-        pedidos: {
-          include: { usuario: { select: { id: true, nombre: true, email: true } } },
-        },
       },
     });
 
@@ -1225,7 +1241,7 @@ export class PaquetePublicadoService {
     }
 
     const pedidosAprobados = (paquete.pedidos || []).filter(
-      (ped) => ped.estadoId !== 1 && ped.estadoId !== 3
+      (ped) => ESTADOS_PEDIDO_ACTIVOS.includes(ped.estadoId)
     );
 
     const consolidado = new Map<
@@ -1350,9 +1366,9 @@ export class PaquetePublicadoService {
       throw new CustomError('Paquete no encontrado', 404);
     }
 
-    // Filtrar pedidos aprobados (todos los que no son Pendientes (1) ni Reembolsados (3))
+    // Filtrar pedidos aprobados/activos (excluye Pendiente, Reembolsado y Cancelado)
     const pedidosAprobados = (paquete.pedidos || []).filter(
-      (ped) => ped.estadoId !== 1 && ped.estadoId !== 3
+      (ped) => ESTADOS_PEDIDO_ACTIVOS.includes(ped.estadoId)
     );
 
     const dataRows: (string | number)[][] = [];
@@ -1372,10 +1388,11 @@ export class PaquetePublicadoService {
 
       let estadoLabel = 'Desconocido';
       switch (ped.estadoId) {
-        case 2: estadoLabel = 'Pagado'; break;
-        case 4: estadoLabel = 'En preparación'; break;
-        case 5: estadoLabel = 'En camino'; break;
-        case 6: estadoLabel = 'Recibido'; break;
+        case ESTADO_PEDIDO.PAGADO: estadoLabel = 'Pagado'; break;
+        case ESTADO_PEDIDO.EN_PREPARACION: estadoLabel = 'En preparación'; break;
+        case ESTADO_PEDIDO.EN_CAMINO: estadoLabel = 'En camino'; break;
+        case ESTADO_PEDIDO.RECIBIDO: estadoLabel = 'Recibido'; break;
+        case ESTADO_PEDIDO.RESERVADO: estadoLabel = 'Reservado'; break;
         default: estadoLabel = ped.estado?.nombre || 'N/A';
       }
 

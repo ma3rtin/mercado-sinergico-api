@@ -90,4 +90,93 @@ describe("PaquetePublicadoController", () => {
       expect(res.json).toHaveBeenCalledWith([{ id_paquete_publicado: 1 }]);
     });
   });
+
+  describe("getAll — control de flags de admin", () => {
+    beforeEach(() => {
+      (service as any).getAll = jest.fn().mockResolvedValue([]);
+      (service as any).countAll = jest.fn().mockResolvedValue(0);
+      res.setHeader = jest.fn();
+    });
+
+    it("ignora includeArchived e incluirCerrados si la petición es anónima o de usuario común", async () => {
+      req = {
+        query: { includeArchived: "true", incluirCerrados: "true" },
+        user: { id: 2, email: "comprador@test.com", rol: "Usuario" },
+      };
+
+      controller.getAll(req, res, next);
+      await flush();
+
+      expect((service as any).getAll).toHaveBeenCalledWith(
+        undefined,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("habilita includeArchived e incluirCerrados cuando el usuario es Administrador", async () => {
+      req = {
+        query: { includeArchived: "true", incluirCerrados: "true" },
+        user: { id: 1, email: "admin@test.com", rol: "Administrador" },
+      };
+
+      controller.getAll(req, res, next);
+      await flush();
+
+      expect((service as any).getAll).toHaveBeenCalledWith(
+        undefined,
+        undefined,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true
+      );
+    });
+  });
+
+  describe("getById — privacidad de pedidos según rol", () => {
+    beforeEach(() => {
+      (service as any).getById = jest.fn().mockResolvedValue({ id_paquete_publicado: 10 });
+    });
+
+    it("pasa incluirPedidos = false cuando el request es anónimo", async () => {
+      req = { params: { id: "10" } };
+
+      controller.getById(req, res, next);
+      await flush();
+
+      expect((service as any).getById).toHaveBeenCalledWith(10, false);
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("pasa incluirPedidos = false cuando el request es de un Usuario común", async () => {
+      req = { params: { id: "10" }, user: { id: 2, rol: "Usuario" } };
+
+      controller.getById(req, res, next);
+      await flush();
+
+      expect((service as any).getById).toHaveBeenCalledWith(10, false);
+    });
+
+    it("pasa incluirPedidos = true cuando el request es de un Administrador", async () => {
+      req = { params: { id: "10" }, user: { id: 1, rol: "Administrador" } };
+
+      controller.getById(req, res, next);
+      await flush();
+
+      expect((service as any).getById).toHaveBeenCalledWith(10, true);
+    });
+  });
 });

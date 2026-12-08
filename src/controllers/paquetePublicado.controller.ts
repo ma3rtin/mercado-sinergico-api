@@ -8,10 +8,11 @@ export class PaquetePublicadoController {
   constructor(private service: PaquetePublicadoService) { }
 
   getAll = asyncHandler(async (req: Request, res: Response) => {
-    const includeArchived = req.query.includeArchived === 'true';
+    const esAdmin = req.user?.rol === 'Administrador';
+    const includeArchived = esAdmin && req.query.includeArchived === 'true';
     // El admin necesita ver tambien los paquetes ya cerrados (Completo,
     // Confirmado, Entregado, Cancelado), que el listado publico esconde.
-    const incluirCerrados = req.query.incluirCerrados === 'true';
+    const incluirCerrados = esAdmin && req.query.incluirCerrados === 'true';
 
     const pageVal = req.query.page;
     const limitVal = req.query.limit;
@@ -86,7 +87,8 @@ export class PaquetePublicadoController {
     if (!id || isNaN(idNum))
       throw new CustomError('Id de paquete no proporcionado o inválido', 400);
 
-    const paquete = await this.service.getById(idNum);
+    const esAdmin = req.user?.rol === 'Administrador';
+    const paquete = await this.service.getById(idNum, esAdmin);
     if (!paquete) throw new CustomError('Paquete no encontrado', 404);
 
     res.status(200).json(paquete);

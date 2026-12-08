@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { PaquetePublicadoService } from '../../services/paquetePublicado.service.js';
 import { PaquetePublicadoController } from '../../controllers/paquetePublicado.controller.js';
 
-import { authMiddleware, rolMiddleware } from '../../middlewares/auth.middleware.js';
+import { authMiddleware, optionalAuthMiddleware, rolMiddleware } from '../../middlewares/auth.middleware.js';
 import { validarDto } from '../../middlewares/validateDTO.middleware.js';
 import { PaquetePublicadoUpdateDTO } from '../../dtos/paquete/paquetePublicadoUpdate.dto.js';
 import { procesarSubidaImagen } from '../../middlewares/uploadFiles.middleware.js';
@@ -15,7 +15,7 @@ const controller = new PaquetePublicadoController(service);
 const soloAdmin = [authMiddleware, rolMiddleware(['Administrador'])];
 
 // ─── Rutas de consulta (públicas) ─────────────────────────────────────────────
-paquetePublicadoRouter.get('/', controller.getAll.bind(controller));
+paquetePublicadoRouter.get('/', optionalAuthMiddleware, controller.getAll.bind(controller));
 paquetePublicadoRouter.get('/por-cerrarse', controller.getPorCerrarse.bind(controller));
 paquetePublicadoRouter.get('/relacionados/:id', controller.getRelacionados.bind(controller));
 paquetePublicadoRouter.get('/zona', (req, res, next) => {
@@ -27,7 +27,7 @@ paquetePublicadoRouter.get('/zona', (req, res, next) => {
     }
 }, controller.getByLocation.bind(controller));
 paquetePublicadoRouter.get('/producto/:id', controller.getByProductId.bind(controller));
-paquetePublicadoRouter.get('/:id', controller.getById.bind(controller));
+paquetePublicadoRouter.get('/:id', optionalAuthMiddleware, controller.getById.bind(controller));
 
 // ─── Rutas de mutación (solo Admin) ───────────────────────────────────────────
 paquetePublicadoRouter.post('/', ...soloAdmin, procesarSubidaImagen('imagen'), controller.create.bind(controller));

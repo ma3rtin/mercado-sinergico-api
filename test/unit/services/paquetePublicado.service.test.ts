@@ -1,6 +1,8 @@
+import * as XLSX from "xlsx";
 import { PaquetePublicadoService } from "../../../src/services/paquetePublicado.service";
 import { EmailService } from "../../../src/services/email.service";
 import { ESTADO_PAQUETE } from "../../../src/constants/estado-paquete";
+import { ESTADO_PEDIDO } from "../../../src/constants/estado-pedido";
 
 jest.mock("../../../src/prisma/client", () => {
   const mockTransaction = jest.fn();
@@ -812,6 +814,169 @@ describe("PaquetePublicadoService", () => {
         message: "No se pudo enviar la notificación por correo. Intentá nuevamente más tarde.",
       });
       expect(mockPaquetePublicadoUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("privacidad PII en consultas públicas", () => {
+    const paqueteConPedidos = {
+      id_paquete_publicado: 1,
+      nombre: "Pack Público",
+      tipo: "SINERGICO",
+      cant_usuarios_registrados: 0,
+      cant_productos_reservados: 0,
+      monto_total: 0,
+      descuento: 10,
+      pedidos: [
+        {
+          id_pedido: 101,
+          estadoId: ESTADO_PEDIDO.PAGADO,
+          usuarioId: 7,
+          usuario: { id: 7, nombre: "Ana Secreta", email: "ana@privado.com" },
+          monto_total: 1500,
+          detalles: [{ cantidad: 2 }],
+        },
+      ],
+    };
+
+    it("getAll omite pedidos y correos de terceros pero conserva las métricas computadas", async () => {
+      const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindMany.mockResolvedValue([paqueteConPedidos]);
+
+      const [resultado] = await service.getAll();
+
+      expect((resultado as any).pedidos).toBeUndefined();
+      expect(resultado.cant_usuarios_registrados).toBe(1);
+      expect(resultado.cant_productos_reservados).toBe(2);
+      expect(resultado.monto_total).toBe(1500);
+    });
+
+    it("getPorCerrarse omite pedidos de terceros", async () => {
+      const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindMany.mockResolvedValue([paqueteConPedidos]);
+
+      const [resultado] = await service.getPorCerrarse();
+
+      expect((resultado as any).pedidos).toBeUndefined();
+      expect(resultado.cant_productos_reservados).toBe(2);
+    });
+
+    it("getById (público, incluirPedidos=false) omite pedidos y conserva métricas computadas", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue(paqueteConPedidos);
+
+      const resultado = await service.getById(1, false);
+
+      expect((resultado as any).pedidos).toBeUndefined();
+      expect((resultado as any).cant_usuarios_registrados).toBe(1);
+      expect((resultado as any).cant_productos_reservados).toBe(2);
+    });
+
+    it("getById (admin, incluirPedidos=true) incluye pedidos mapeados para gestión", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue(paqueteConPedidos);
+
+      const resultado = await service.getById(1, true);
+
+      expect((resultado as any).pedidos).toHaveLength(1);
+      expect((resultado as any).pedidos[0].usuario.email).toBe("ana@privado.com");
+      expect((resultado as any).pedidos[0].pedidoProductos).toEqual([{ cantidad: 2 }]);
+    });
+
+    it("getRelacionados no pide ni expone pedidos", async () => {
+      const { mockPaquetePublicadoFindUnique, mockPaquetePublicadoFindMany } =
+        require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 1,
+        zonaId: 1,
+        paqueteBase: { categoria_id: 2 },
+      });
+      mockPaquetePublicadoFindMany.mockResolvedValue([
+        { id_paquete_publicado: 2, zonaId: 1, cant_usuarios_registrados: 5, cant_productos: 10 },
+      ]);
+
+      await service.getRelacionados(1);
+
+      const includeArg = mockPaquetePublicadoFindMany.mock.calls[0][0].include;
+      expect(includeArg.pedidos).toBeUndefined();
+    });
+  });
+
+  describe("exportarFabrica y exportarLogistica — exclusión de CANCELADO (8)", () => {
+    const mockPaqueteReportes = {
+      id_paquete_publicado: 5,
+      paqueteBase: { nombre: "Pack Enérgico" },
+      zona: { nombre: "CABA" },
+      pedidos: [
+        {
+          id_pedido: 1,
+          estadoId: ESTADO_PEDIDO.PAGADO,
+          estado: { nombre: "Pagado" },
+          usuario: { nombre: "Ana Pagado", telefono: "111", email: "ana@test.com", direccion: null },
+          detalles: [{ productoId: 10, cantidad: 2, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+        },
+        {
+          id_pedido: 2,
+          estadoId: ESTADO_PEDIDO.RESERVADO,
+          estado: { nombre: "Reservado" },
+          usuario: { nombre: "Juan Reservado", telefono: "222", email: "juan@test.com", direccion: null },
+          detalles: [{ productoId: 10, cantidad: 3, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+        },
+        {
+          id_pedido: 3,
+          estadoId: ESTADO_PEDIDO.CANCELADO,
+          estado: { nombre: "Cancelado" },
+          usuario: { nombre: "Pedro Cancelado", telefono: "333", email: "pedro@test.com", direccion: null },
+          detalles: [{ productoId: 10, cantidad: 99, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+        },
+        {
+          id_pedido: 4,
+          estadoId: ESTADO_PEDIDO.PENDIENTE,
+          estado: { nombre: "Pendiente" },
+          usuario: { nombre: "Sofi Pendiente", telefono: "444", email: "sofi@test.com", direccion: null },
+          detalles: [{ productoId: 10, cantidad: 50, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+        },
+        {
+          id_pedido: 5,
+          estadoId: ESTADO_PEDIDO.REEMBOLSADO,
+          estado: { nombre: "Reembolsado" },
+          usuario: { nombre: "Luis Reembolso", telefono: "555", email: "luis@test.com", direccion: null },
+          detalles: [{ productoId: 10, cantidad: 40, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+        },
+      ],
+    };
+
+    it("exportarFabrica incluye PAGADO y RESERVADO pero excluye PENDIENTE, REEMBOLSADO y CANCELADO", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue(mockPaqueteReportes);
+
+      const buffer = await service.exportarFabrica(5);
+      const wb = XLSX.read(buffer, { type: "buffer" });
+      const rows = XLSX.utils.sheet_to_json<any[]>(wb.Sheets["Consolidado"], { header: 1 });
+
+      const filaCantidadPedidos = rows.find((r) => r[0] === "Pedidos Aprobados");
+      expect(filaCantidadPedidos?.[1]).toBe(2);
+
+      const filaSku = rows.find((r) => r[0] === "SKU-A");
+      expect(filaSku?.[4]).toBe(5); // 2 (Pagado) + 3 (Reservado), sin los 99 Cancelados
+    });
+
+    it("exportarLogistica excluye CANCELADO y etiqueta correctamente los pedidos RESERVADO", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue(mockPaqueteReportes);
+
+      const buffer = await service.exportarLogistica(5);
+      const wb = XLSX.read(buffer, { type: "buffer" });
+      const rows = XLSX.utils.sheet_to_json<any[]>(wb.Sheets["Logistica"], { header: 1 });
+
+      const compradores = rows.map((r) => r[1]);
+      expect(compradores).toContain("Ana Pagado");
+      expect(compradores).toContain("Juan Reservado");
+      expect(compradores).not.toContain("Pedro Cancelado");
+      expect(compradores).not.toContain("Sofi Pendiente");
+      expect(compradores).not.toContain("Luis Reembolso");
+
+      const filaReservado = rows.find((r) => r[1] === "Juan Reservado");
+      expect(filaReservado?.[9]).toBe("Reservado");
     });
   });
 });
