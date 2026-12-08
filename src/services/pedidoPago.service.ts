@@ -177,7 +177,7 @@ export class PedidoPagoService {
     const pago = await this.mercadoPagoService.obtenerPago(paymentId);
     const pedidoId = Number(pago.external_reference);
 
-    if (!pedidoId) return;
+    if (!Number.isInteger(pedidoId) || pedidoId <= 0) return;
 
     const pedido = await this.prisma.pedido.findUnique({
       where: { id_pedido: pedidoId },
@@ -407,19 +407,19 @@ export class PedidoPagoService {
       }
     }
 
-    if (pago.status === 'rejected') {
-      // Pago rechazado → el pedido vuelve a Pendiente para que pueda reintentar
-      await this.prisma.pedido.update({
-        where: { id_pedido: pedidoId },
-        data: { estadoId: ESTADO_PEDIDO.PENDIENTE },
-      });
-    }
-
-    if (pago.status === 'pending' || pago.status === 'in_process') {
-      await this.prisma.pedido.update({
-        where: { id_pedido: pedidoId },
-        data: { estadoId: ESTADO_PEDIDO.PENDIENTE },
-      });
+    if (
+      pago.status === 'rejected' ||
+      pago.status === 'cancelled' ||
+      pago.status === 'pending' ||
+      pago.status === 'in_process'
+    ) {
+      // Solo mantenemos Pendiente si el pedido seguía Pendiente; nunca sobrescribimos un pedido ya pagado/cancelado/reembolsado.
+      if (pedido.estadoId === ESTADO_PEDIDO.PENDIENTE && typeof this.prisma.pedido.updateMany === 'function') {
+        await this.prisma.pedido.updateMany({
+          where: { id_pedido: pedidoId, estadoId: ESTADO_PEDIDO.PENDIENTE },
+          data: { estadoId: ESTADO_PEDIDO.PENDIENTE },
+        });
+      }
     }
 
     return { pedidoId, status: pago.status };
@@ -704,20 +704,94 @@ export class PedidoPagoService {
 
     if (!paquete) throw new CustomError('Paquete no encontrado', 404);
 
+    if (paquete.estadoId === ESTADO_PAQUETE.CANCELADO) {
+      return { message: 'El paquete ya se encuentra cancelado', paqueteId };
+    }
+
+    if (paquete.estadoId === ESTADO_PAQUETE.ENTREGADO) {
+      throw new CustomError('No se puede cancelar un paquete ya entregado', 400);
+    }
+
     if (paquete.tipo === 'SINERGICO') {
-      // Reembolsar vía MP solo los pedidos Pagados con paymentId
-      const pedidosPagados = paquete.pedidos.filter(
-        (p) => p.estadoId === ESTADO_PEDIDO.PAGADO && p.paymentId
+      const estadosReembolsables: number[] = [
+        ESTADO_PEDIDO.PAGADO,
+        ESTADO_PEDIDO.EN_PREPARACION,
+        ESTADO_PEDIDO.EN_CAMINO,
+      ];
+
+      const pedidosConPago = paquete.pedidos.filter((p) =>
+        estadosReembolsables.includes(p.estadoId)
+      );
+      const pedidosSinPago = paquete.pedidos.filter(
+        (p) => !estadosReembolsables.includes(p.estadoId)
       );
 
-      for (const pedido of pedidosPagados) {
-        if (pedido.paymentId) {
-          try {
-            await this.mercadoPagoService.reembolsarPago(Number(pedido.paymentId));
-          } catch (error) {
-            console.error(`Error reembolsando pago ${pedido.paymentId}:`, error);
-          }
+      const pedidosReembolsados: typeof pedidosConPago = [];
+      const erroresReembolso: Array<{ pedidoId: number; motivo: string }> = [];
+
+      for (const pedido of pedidosConPago) {
+        if (!pedido.paymentId) {
+          const motivo = 'Pedido pagado sin paymentId asociado';
+          console.error(`Error reembolsando pedido ${pedido.id_pedido}: ${motivo}`);
+          erroresReembolso.push({ pedidoId: pedido.id_pedido, motivo });
+          continue;
         }
+
+        try {
+          const refundResult = await this.mercadoPagoService.reembolsarPago(Number(pedido.paymentId));
+          const refundStatus =
+            refundResult && typeof refundResult === 'object' && 'status' in refundResult
+              ? String((refundResult as { status?: unknown }).status ?? '').toLowerCase()
+              : '';
+
+          if (refundStatus === 'rejected' || refundStatus === 'cancelled') {
+            throw new Error(`Mercado Pago devolvió estado de reembolso "${refundStatus}"`);
+          }
+
+          pedidosReembolsados.push(pedido);
+        } catch (error) {
+          console.error(`Error reembolsando pago ${pedido.paymentId} del pedido ${pedido.id_pedido}:`, error);
+          erroresReembolso.push({
+            pedidoId: pedido.id_pedido,
+            motivo: error instanceof Error ? error.message : 'Error desconocido en Mercado Pago',
+          });
+        }
+      }
+
+      if (erroresReembolso.length > 0) {
+        // Persistir únicamente los pedidos cuyo reembolso en MP sí se concretó para evitar doble reembolso al reintentar,
+        // sin marcar como REEMBOLSADO los fallidos ni cerrar el paquete como CANCELADO.
+        if (pedidosReembolsados.length > 0) {
+          await this.prisma.$transaction(async (tx) => {
+            for (const pedido of pedidosReembolsados) {
+              await tx.pedido.update({
+                where: { id_pedido: pedido.id_pedido },
+                data: { estadoId: ESTADO_PEDIDO.REEMBOLSADO },
+              });
+            }
+
+            const productosReembolsados = pedidosReembolsados.reduce(
+              (acc, ped) =>
+                acc +
+                ped.detalles.reduce((sum: number, d: { cantidad: number }) => sum + d.cantidad, 0),
+              0
+            );
+            const nuevasReservas = Math.max(
+              0,
+              (paquete.cant_productos_reservados || 0) - productosReembolsados
+            );
+
+            await tx.paquetePublicado.update({
+              where: { id_paquete_publicado: paqueteId },
+              data: { cant_productos_reservados: nuevasReservas },
+            });
+          });
+        }
+
+        throw new CustomError(
+          `No se pudieron reembolsar ${erroresReembolso.length} pedido(s) en Mercado Pago (pedidos: ${erroresReembolso.map((e) => e.pedidoId).join(', ')})`,
+          502
+        );
       }
 
       await this.prisma.$transaction(async (tx) => {
@@ -729,10 +803,17 @@ export class PedidoPagoService {
           },
         });
 
-        for (const pedido of paquete.pedidos) {
+        for (const pedido of pedidosReembolsados) {
           await tx.pedido.update({
             where: { id_pedido: pedido.id_pedido },
             data: { estadoId: ESTADO_PEDIDO.REEMBOLSADO },
+          });
+        }
+
+        for (const pedido of pedidosSinPago) {
+          await tx.pedido.update({
+            where: { id_pedido: pedido.id_pedido },
+            data: { estadoId: ESTADO_PEDIDO.CANCELADO },
           });
         }
       });
@@ -882,13 +963,23 @@ export class PedidoPagoService {
       throw new CustomError('Solo se pueden reembolsar pedidos en estado Pagado', 400);
     }
 
-    if (pedido.paymentId) {
-      try {
-        await this.mercadoPagoService.reembolsarPago(Number(pedido.paymentId));
-      } catch (error) {
-        console.error(`Error al reembolsar pago ${pedido.paymentId}:`, error);
-        throw new CustomError('Error al procesar el reembolso con Mercado Pago', 500);
+    if (!pedido.paymentId) {
+      throw new CustomError('El pedido no tiene un pago de Mercado Pago asociado para reembolsar', 400);
+    }
+
+    try {
+      const refundResult = await this.mercadoPagoService.reembolsarPago(Number(pedido.paymentId));
+      const refundStatus =
+        refundResult && typeof refundResult === 'object' && 'status' in refundResult
+          ? String((refundResult as { status?: unknown }).status ?? '').toLowerCase()
+          : '';
+
+      if (refundStatus === 'rejected' || refundStatus === 'cancelled') {
+        throw new Error(`Mercado Pago devolvió estado de reembolso "${refundStatus}"`);
       }
+    } catch (error) {
+      console.error(`Error al reembolsar pago ${pedido.paymentId}:`, error);
+      throw new CustomError('Error al procesar el reembolso con Mercado Pago', 502);
     }
 
     await this.prisma.$transaction(async (tx) => {
