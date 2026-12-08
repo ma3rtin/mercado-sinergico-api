@@ -10,7 +10,7 @@ import { mercadoPagoService } from '../payments/mercadopago/mercadopago.service.
 import { ImagenService } from './imagen.service.js';
 import { despachadorEventosApp, DespachadorEventos } from '../events/despachadorEventos.js';
 
-import { ESTADO_PEDIDO } from '../constants/estado-pedido.js';
+import { ESTADO_PEDIDO, ESTADOS_PEDIDO_ACTIVOS } from '../constants/estado-pedido.js';
 import { ESTADO_PAQUETE } from '../constants/estado-paquete.js';
 
 import {
@@ -42,15 +42,6 @@ function construirOrderByPaquetes(
 }
 
 const COOLDOWN_NOTIFICACION_MS = 24 * 60 * 60 * 1000;
-
-// "Involucrados": Pagado (2), En preparación (4), En camino (5), Recibido (6), Reservado (7)
-const ESTADOS_PEDIDO_ACTIVOS: number[] = [
-  ESTADO_PEDIDO.PAGADO,
-  ESTADO_PEDIDO.EN_PREPARACION,
-  ESTADO_PEDIDO.EN_CAMINO,
-  ESTADO_PEDIDO.RECIBIDO,
-  ESTADO_PEDIDO.RESERVADO,
-];
 
 function formatearTiempoRestante(ms: number): string {
   const totalMinutos = Math.ceil(ms / 60000);
@@ -103,22 +94,34 @@ export class PaquetePublicadoService {
     };
   }
 
-  private _omitPedidos<T extends { pedidos?: unknown }>(paquete: T): Omit<T, 'pedidos'> {
-    const { pedidos: _pedidos, ...sinPedidos } = paquete;
-    return sinPedidos;
+  /**
+   * Elimina datos administrativos/personales (pedidos de compradores y
+   * recaudación total) de las respuestas destinadas al público general.
+   */
+  private _sanitizarPublico<T extends Record<string, unknown>>(paquete: T) {
+    if (!paquete) return paquete;
+    const { pedidos: _pedidos, monto_total: _montoTotal, ...publico } = paquete;
+    return publico;
   }
 
-  private get _selectPedidosMetricas() {
+  private get _includePedidosPublico() {
     return {
       select: {
         estadoId: true,
         usuarioId: true,
-        monto_total: true,
         detalles: { select: { cantidad: true } },
       },
     };
   }
 
+  private get _includePedidosAdmin() {
+    return {
+      include: {
+        usuario: { select: { id: true, nombre: true, email: true } },
+        detalles: true,
+      },
+    };
+  }
   // ─── Include estándar para includes completos ────────────────────────────────
 
   private get _includeCompleto() {
@@ -126,12 +129,7 @@ export class PaquetePublicadoService {
       paqueteBase: { include: { marca: true, categoria: true } },
       zona: true,
       estado: true,
-      pedidos: {
-        include: {
-          usuario: { select: { id: true, nombre: true, email: true } },
-          detalles: true,
-        },
-      },
+      pedidos: this._includePedidosAdmin,
     };
   }
 
@@ -147,7 +145,8 @@ export class PaquetePublicadoService {
     tiposPaquete?: string[],
     estados?: string[],
     orden?: string,
-    incluirCerrados = false
+    incluirCerrados = false,
+    esAdmin = false
   ) {
     const where: Prisma.PaquetePublicadoWhereInput = {};
     if (!includeArchived) {
@@ -238,10 +237,13 @@ export class PaquetePublicadoService {
         },
         zona: true,
         estado: true,
-        pedidos: this._selectPedidosMetricas,
+        pedidos: esAdmin ? this._includePedidosAdmin : this._includePedidosPublico,
       },
     });
-    return paquetes.map((p) => this._omitPedidos(this._mapComputedFields(p as PaqueteComputable)));
+    return paquetes.map((p) => {
+      const mapeado = this._mapComputedFields(p as PaqueteComputable);
+      return esAdmin ? mapeado : this._sanitizarPublico(mapeado);
+    });
   }
 
   async countAll(
@@ -327,7 +329,7 @@ export class PaquetePublicadoService {
     return this.prisma.paquetePublicado.count({ where });
   }
 
-  async getById(id: number, incluirPedidos = false) {
+  async getById(id: number, esAdmin = false) {
     const paquete = await this.prisma.paquetePublicado.findUnique({
       where: { id_paquete_publicado: id },
       include: {
@@ -344,7 +346,7 @@ export class PaquetePublicadoService {
         },
         zona: true,
         estado: true,
-        pedidos: incluirPedidos
+        pedidos: esAdmin
           ? {
               include: {
                 usuario: { select: { id: true, nombre: true, email: true } },
@@ -356,21 +358,21 @@ export class PaquetePublicadoService {
                 },
               },
             }
-          : this._selectPedidosMetricas,
+          : this._includePedidosPublico,
       },
     });
 
     if (!paquete) return null;
+    if (!esAdmin && paquete.archivado === true) return null;
 
     const { pedidos, ...rest } = paquete;
-    if (!incluirPedidos) {
-      return this._omitPedidos(
-        this._mapComputedFields({
-          ...rest,
-          pedidos,
-          descuento: rest.descuento ?? 0,
-        } as PaqueteComputable)
-      );
+    if (!esAdmin) {
+      const mapeado = this._mapComputedFields({
+        ...rest,
+        pedidos,
+        descuento: rest.descuento ?? 0,
+      } as PaqueteComputable);
+      return this._sanitizarPublico(mapeado);
     }
 
     const mappedPedidos = (pedidos || []).map((p) => {
@@ -423,7 +425,7 @@ export class PaquetePublicadoService {
 
     const ahora = new Date();
 
-    return this.prisma.paquetePublicado.findMany({
+    const paquetes = await this.prisma.paquetePublicado.findMany({
       where: {
         zonaId: { in: zonaIds },
         estadoId: ESTADO_PAQUETE.ACTIVO,
@@ -442,6 +444,7 @@ export class PaquetePublicadoService {
         estado: true,
       },
     });
+    return paquetes.map((p) => this._sanitizarPublico(p as unknown as Record<string, unknown>));
   }
 
   async getByProductId(productId: number) {
@@ -459,7 +462,9 @@ export class PaquetePublicadoService {
       },
     });
 
-    return paquetes.map((p) => this._mapComputedFields(p as PaqueteComputable));
+    return paquetes.map((p) =>
+      this._sanitizarPublico(this._mapComputedFields(p as PaqueteComputable))
+    );
   }
 
   async getPorCerrarse() {
@@ -479,12 +484,14 @@ export class PaquetePublicadoService {
         paqueteBase: { include: { marca: true, categoria: true } },
         zona: { select: { nombre: true, id_zona: true } },
         estado: { select: { nombre: true, id_estado: true } },
-        pedidos: this._selectPedidosMetricas,
+        pedidos: this._includePedidosPublico,
       },
       orderBy: { fecha_fin: 'asc' },
     });
 
-    return paquetes.map((p) => this._omitPedidos(this._mapComputedFields(p as PaqueteComputable)));
+    return paquetes.map((p) =>
+      this._sanitizarPublico(this._mapComputedFields(p as PaqueteComputable))
+    );
   }
 
   async getRelacionados(id: number) {
@@ -520,7 +527,9 @@ export class PaquetePublicadoService {
     });
 
     scored.sort((a, b) => b.score - a.score);
-    return scored.slice(0, 4).map((x) => x.paquete);
+    return scored
+      .slice(0, 4)
+      .map((x) => this._sanitizarPublico(x.paquete as unknown as Record<string, unknown>));
   }
 
   // ─── Mutaciones ───────────────────────────────────────────────────────────────
@@ -857,6 +866,14 @@ export class PaquetePublicadoService {
     });
     if (!paquete) throw new CustomError('Paquete no encontrado', 404);
 
+    if (paquete.estadoId === ESTADO_PAQUETE.COMPLETO) {
+      return { message: 'El paquete ya se encuentra completo', id };
+    }
+
+    if (paquete.estadoId !== undefined && paquete.estadoId !== ESTADO_PAQUETE.ACTIVO) {
+      throw new CustomError('Solo se puede marcar como completo un paquete Activo', 400);
+    }
+
     await this.prisma.paquetePublicado.update({
       where: { id_paquete_publicado: id },
       data: { estadoId: ESTADO_PAQUETE.COMPLETO },
@@ -1056,6 +1073,20 @@ export class PaquetePublicadoService {
    * Puede ser llamado desde el admin o desde el cron automático.
    */
   async cancelarYReembolsar(id: number) {
+    const paqueteExistente = await this.prisma.paquetePublicado.findUnique({
+      where: { id_paquete_publicado: id },
+      include: { paqueteBase: true },
+    });
+    if (!paqueteExistente) throw new CustomError('Paquete no encontrado', 404);
+
+    if (paqueteExistente.estadoId === ESTADO_PAQUETE.CANCELADO) {
+      return paqueteExistente;
+    }
+
+    if (paqueteExistente.estadoId === ESTADO_PAQUETE.ENTREGADO) {
+      throw new CustomError('No se puede cancelar un paquete ya entregado', 400);
+    }
+
     // Obtener correos antes de cancelar
     const pedidosAfectados = await this.prisma.pedido.findMany({
       where: {

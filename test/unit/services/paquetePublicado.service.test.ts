@@ -343,6 +343,72 @@ describe("PaquetePublicadoService", () => {
       const result = await service.getById(1);
       expect(result).toHaveProperty("id_paquete_publicado", 1);
       expect((result as any)?.nombre).toBe("Paquete Publicado Test");
+      expect((result as any)?.pedidos).toBeUndefined();
+      expect((result as any)?.monto_total).toBeUndefined();
+    });
+
+    it("debería ocultar paquetes archivados a usuarios públicos y mostrarlos al administrador", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      const paqueteArchivado = {
+        id_paquete_publicado: 2,
+        nombre: "Archivado",
+        archivado: true,
+        monto_total: 2500,
+        pedidos: [
+          {
+            estadoId: 2,
+            usuarioId: 9,
+            usuario: { id: 9, nombre: "Juan", email: "juan@test.com" },
+            detalles: [{ cantidad: 2 }],
+          },
+        ],
+        descuento: 0,
+      };
+      mockPaquetePublicadoFindUnique.mockResolvedValue(paqueteArchivado);
+
+      expect(await service.getById(2, false)).toBeNull();
+
+      const adminResult = await service.getById(2, true);
+      expect(adminResult).toHaveProperty("id_paquete_publicado", 2);
+      expect((adminResult as any).pedidos).toHaveLength(1);
+      expect((adminResult as any).monto_total).toBe(2500);
+    });
+
+    it("debería ocultar pedidos y monto_total en getAll público pero incluirlos para admin", async () => {
+      const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindMany.mockResolvedValue([
+        {
+          id_paquete_publicado: 1,
+          nombre: "Paquete 1",
+          tipo: "SINERGICO",
+          cant_usuarios_registrados: 0,
+          cant_productos_reservados: 0,
+          monto_total: 900,
+          pedidos: [
+            {
+              estadoId: 2,
+              usuarioId: 5,
+              usuario: { id: 5, nombre: "Ana", email: "ana@test.com" },
+              monto_total: 900,
+              detalles: [{ cantidad: 2 }],
+            },
+          ],
+        },
+      ]);
+
+      const [pub] = await service.getAll(
+        undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, false, false
+      );
+      expect(pub.cant_usuarios_registrados).toBe(1);
+      expect(pub.cant_productos_reservados).toBe(2);
+      expect((pub as any).pedidos).toBeUndefined();
+      expect((pub as any).monto_total).toBeUndefined();
+
+      const [adm] = await service.getAll(
+        undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, false, true
+      );
+      expect((adm as any).pedidos).toHaveLength(1);
+      expect((adm as any).monto_total).toBe(900);
     });
   });
 
@@ -623,7 +689,7 @@ describe("PaquetePublicadoService", () => {
       expect(result).toEqual([]);
     });
 
-    it("debería devolver los paquetes con los campos computados aplicados", async () => {
+    it("debería devolver los paquetes con los campos computados públicos y sin pedidos ni monto_total", async () => {
       const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
       mockPaquetePublicadoFindMany.mockResolvedValue([paqueteCrudo]);
 
@@ -634,9 +700,10 @@ describe("PaquetePublicadoService", () => {
           id_paquete_publicado: 1,
           cant_usuarios_registrados: 1,
           cant_productos_reservados: 3,
-          monto_total: 1500,
         })
       );
+      expect((result as any).pedidos).toBeUndefined();
+      expect((result as any).monto_total).toBeUndefined();
     });
   });
 
@@ -838,16 +905,16 @@ describe("PaquetePublicadoService", () => {
       ],
     };
 
-    it("getAll omite pedidos y correos de terceros pero conserva las métricas computadas", async () => {
+    it("getAll omite pedidos y monto_total pero conserva las métricas públicas computadas", async () => {
       const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
       mockPaquetePublicadoFindMany.mockResolvedValue([paqueteConPedidos]);
 
       const [resultado] = await service.getAll();
 
       expect((resultado as any).pedidos).toBeUndefined();
+      expect((resultado as any).monto_total).toBeUndefined();
       expect(resultado.cant_usuarios_registrados).toBe(1);
       expect(resultado.cant_productos_reservados).toBe(2);
-      expect(resultado.monto_total).toBe(1500);
     });
 
     it("getPorCerrarse omite pedidos de terceros", async () => {

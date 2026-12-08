@@ -98,11 +98,22 @@ describe("PaquetePublicadoController", () => {
       res.setHeader = jest.fn();
     });
 
-    it("ignora includeArchived e incluirCerrados si la petición es anónima o de usuario común", async () => {
+    it("rechaza con 403 si un usuario no-admin solicita includeArchived o incluirCerrados", async () => {
       req = {
         query: { includeArchived: "true", incluirCerrados: "true" },
         user: { id: 2, email: "comprador@test.com", rol: "Usuario" },
       };
+
+      controller.getAll(req, res, next);
+      await flush();
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({ message: "Acceso denegado" });
+      expect((service as any).getAll).not.toHaveBeenCalled();
+    });
+
+    it("pasa esAdmin = false para consultas públicas sin flags restringidos", async () => {
+      req = { query: {} };
 
       controller.getAll(req, res, next);
       await flush();
@@ -117,12 +128,13 @@ describe("PaquetePublicadoController", () => {
         undefined,
         undefined,
         undefined,
+        false,
         false
       );
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
-    it("habilita includeArchived e incluirCerrados cuando el usuario es Administrador", async () => {
+    it("habilita includeArchived, incluirCerrados y esAdmin = true cuando el usuario es Administrador", async () => {
       req = {
         query: { includeArchived: "true", incluirCerrados: "true" },
         user: { id: 1, email: "admin@test.com", rol: "Administrador" },
@@ -141,6 +153,7 @@ describe("PaquetePublicadoController", () => {
         undefined,
         undefined,
         undefined,
+        true,
         true
       );
     });

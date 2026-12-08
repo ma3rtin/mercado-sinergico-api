@@ -14,18 +14,15 @@ const controller = new PaquetePublicadoController(service);
 
 const soloAdmin = [authMiddleware, rolMiddleware(['Administrador'])];
 
-// ─── Rutas de consulta (públicas) ─────────────────────────────────────────────
+// ─── Rutas de consulta administrativas (solo Admin) ────────────────────────────
+paquetePublicadoRouter.get('/admin', ...soloAdmin, controller.getAllAdmin.bind(controller));
+paquetePublicadoRouter.get('/admin/:id', ...soloAdmin, controller.getByIdAdmin.bind(controller));
+
+// ─── Rutas de consulta (públicas, con auth opcional para admin) ────────────────
 paquetePublicadoRouter.get('/', optionalAuthMiddleware, controller.getAll.bind(controller));
 paquetePublicadoRouter.get('/por-cerrarse', controller.getPorCerrarse.bind(controller));
 paquetePublicadoRouter.get('/relacionados/:id', controller.getRelacionados.bind(controller));
-paquetePublicadoRouter.get('/zona', (req, res, next) => {
-    const authHeader = req.headers.authorization;
-    if (authHeader) {
-        authMiddleware(req, res, next);
-    } else {
-        next();
-    }
-}, controller.getByLocation.bind(controller));
+paquetePublicadoRouter.get('/zona', optionalAuthMiddleware, controller.getByLocation.bind(controller));
 paquetePublicadoRouter.get('/producto/:id', controller.getByProductId.bind(controller));
 paquetePublicadoRouter.get('/:id', optionalAuthMiddleware, controller.getById.bind(controller));
 

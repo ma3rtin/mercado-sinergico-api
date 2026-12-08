@@ -11,7 +11,7 @@ import { ActualizarStockVariantesDTO } from '../../dtos/variante/actualizarStock
 import { ActualizarVarianteBulkDTO } from '../../dtos/variante/actualizarVarianteBulk.dto.js';
 import { ActualizarVarianteDTO } from '../../dtos/variante/actualizarVariante.dto.js';
 import { VarianteController } from '../../controllers/variante.controller.js';
-import { authMiddleware, rolMiddleware } from '../../middlewares/auth.middleware.js';
+import { authMiddleware, optionalAuthMiddleware, rolMiddleware } from '../../middlewares/auth.middleware.js';
 
 const productoService = new ProductoService();
 const varianteService = new VarianteService();
@@ -28,8 +28,8 @@ const router = Router();
 const soloAdmin = [authMiddleware, rolMiddleware(['Administrador'])];
 
 // ─── Consultas (públicas) ──────────────────────────────────────────────────────
-router.get('/filtrados', productoController.getProductosFiltrados.bind(productoController));
-router.get('/', productoController.getProductos.bind(productoController));
+router.get('/filtrados', optionalAuthMiddleware, productoController.getProductosFiltrados.bind(productoController));
+router.get('/', optionalAuthMiddleware, productoController.getProductos.bind(productoController));
 router.get('/:id', productoController.getProductoById.bind(productoController));
 router.get('/:id/variantes', varianteController.getVariantesByProducto.bind(varianteController));
 router.get('/:id/stock', varianteController.getStockGlobal.bind(varianteController));

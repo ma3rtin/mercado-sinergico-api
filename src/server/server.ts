@@ -1,7 +1,17 @@
 import express, { Router } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import { errorHandler } from '../middlewares/errorHandler.middleware.js';
+
+export const limiteGlobal = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.path === '/api/pagos/webhook',
+  message: { error: 'Demasiadas solicitudes. Intentá de nuevo en 15 minutos.' },
+});
 
 interface Options {
   port: number;
@@ -52,6 +62,7 @@ export class Server {
       }),
     );
 
+    this.app.use(limiteGlobal);
     this.app.use(this.routes);
     this.app.use(errorHandler);
 

@@ -54,35 +54,6 @@ export async function authMiddleware(
   }
 }
 
-export async function optionalAuthMiddleware(
-  req: Request,
-  _res: Response,
-  next: NextFunction
-) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    next();
-    return;
-  }
-
-  try {
-    const token = authHeader.split(' ')[1];
-    const user = await decodificarToken(token);
-    const usuarioActual = await prisma.usuario.findUnique({
-      where: { id: user.id },
-      select: { emailVerificadoEn: true },
-    });
-
-    if (usuarioActual?.emailVerificadoEn) {
-      req.user = user;
-    }
-  } catch {
-    // Endpoint público: si el token es inválido o expiró, se continúa como anónimo.
-  }
-
-  next();
-}
-
 export function rolMiddleware(rolesPermitidos: string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     const user = req.user;
@@ -99,4 +70,39 @@ export function rolMiddleware(rolesPermitidos: string[]) {
 
     next();
   };
+}
+
+/**
+ * Autenticación opcional para endpoints públicos con comportamiento extendido
+ * para administradores: si hay un Bearer token válido y verificado, adjunta
+ * `req.user`; ante ausencia o invalidez del token continúa sin autenticar.
+ */
+export async function optionalAuthMiddleware(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+) {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      next();
+      return;
+    }
+
+    const token = authHeader.split(' ')[1];
+    const user = await decodificarToken(token);
+
+    const usuarioActual = await prisma.usuario.findUnique({
+      where: { id: user.id },
+      select: { emailVerificadoEn: true },
+    });
+
+    if (usuarioActual?.emailVerificadoEn) {
+      req.user = user;
+    }
+  } catch {
+    // Token inválido o expirado en ruta pública: continuar como anónimo.
+  }
+
+  next();
 }

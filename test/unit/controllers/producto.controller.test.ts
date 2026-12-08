@@ -173,6 +173,27 @@ describe("ProductoController", () => {
 
       expect(mockProductoService.getAll.mock.calls[0][4]).toEqual([1, 2]);
     });
+
+    it("rechaza con 403 si un usuario no administrador pide includeArchived=true", async () => {
+      mockRequest.query = { includeArchived: "true" };
+      mockRequest.user = { id: 2, email: "u@test.com", rol: "Usuario" };
+
+      await controller.getProductos(mockRequest as Request, mockResponse as Response, next);
+
+      expect(mockResponse.status).toHaveBeenCalledWith(403);
+      expect(mockProductoService.getAll).not.toHaveBeenCalled();
+    });
+
+    it("permite includeArchived=true cuando el usuario es Administrador", async () => {
+      mockRequest.query = { includeArchived: "true" };
+      mockRequest.user = { id: 1, email: "a@test.com", rol: "Administrador" };
+      mockProductoService.getAll.mockResolvedValue([]);
+
+      await controller.getProductos(mockRequest as Request, mockResponse as Response, next);
+
+      expect(mockProductoService.getAll.mock.calls[0][3]).toBe(true);
+      expect(mockResponse.status).toHaveBeenCalledWith(200);
+    });
   });
 
   describe("getProductoById", () => {
