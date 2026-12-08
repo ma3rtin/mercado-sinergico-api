@@ -3,6 +3,7 @@ import { ProductoService } from '../services/producto.service.js';
 import { ProductoDTO } from '../dtos/producto/producto.dto.js';
 import { ImagenService } from '../services/imagen.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { parseEnteroPositivo, parsePrecio } from '../utils/numeros.js';
 import { CustomError } from '../errors/custom.error.js';
 
 export class ProductoController {
@@ -35,26 +36,30 @@ export class ProductoController {
     const pageVal = req.query.page;
     const limitVal = req.query.limit;
 
-    let page = pageVal ? parseInt(pageVal as string, 10) : undefined;
-    let limit = limitVal ? parseInt(limitVal as string, 10) : undefined;
-
-    // Validaciones
-    if (pageVal !== undefined && (isNaN(page!) || page! < 1)) {
+    const pageParseado = pageVal !== undefined ? parseEnteroPositivo(pageVal) : undefined;
+    if (pageVal !== undefined && pageParseado === null) {
       return res.status(400).json({ message: 'El parámetro "page" debe ser un número entero mayor o igual a 1' });
     }
-    if (limitVal !== undefined && (isNaN(limit!) || limit! < 1 || limit! > 100)) {
+    const page = pageParseado ?? undefined;
+
+    const limitParseado = limitVal !== undefined ? parseEnteroPositivo(limitVal) : undefined;
+    if (limitVal !== undefined && (limitParseado === null || (limitParseado ?? 0) > 100)) {
       return res.status(400).json({ message: 'El parámetro "limit" debe ser un número entero entre 1 y 100' });
     }
+    const limit = limitParseado ?? undefined;
 
     // Filtros opcionales
     const categorias = req.query.categorias
-      ? (req.query.categorias as string).split(',').map(Number).filter((n) => !isNaN(n))
+      ? (req.query.categorias as string).split(',').map(parseEnteroPositivo).filter((n): n is number => n !== null)
       : undefined;
     const marcas = req.query.marcas
-      ? (req.query.marcas as string).split(',').map(Number).filter((n) => !isNaN(n))
+      ? (req.query.marcas as string).split(',').map(parseEnteroPositivo).filter((n): n is number => n !== null)
       : undefined;
-    const precioMin = req.query.precioMin ? parseFloat(req.query.precioMin as string) : undefined;
-    const precioMax = req.query.precioMax ? parseFloat(req.query.precioMax as string) : undefined;
+    const precioMin = req.query.precioMin !== undefined ? parsePrecio(req.query.precioMin) ?? undefined : undefined;
+    const precioMax = req.query.precioMax !== undefined ? parsePrecio(req.query.precioMax) ?? undefined : undefined;
+    // Un orden desconocido cae al default en vez de responder 400: es un
+    // parametro cosmetico y una URL vieja no deberia romper el catalogo.
+    const orden = req.query.orden ? (req.query.orden as string) : undefined;
 
     const skip = page && limit ? (page - 1) * limit : undefined;
     const take = limit;
@@ -67,7 +72,8 @@ export class ProductoController {
       categorias,
       marcas,
       precioMin,
-      precioMax
+      precioMax,
+      orden
     );
 
     if (page !== undefined && limit !== undefined) {
@@ -87,13 +93,12 @@ export class ProductoController {
   });
 
   public getProductoById = asyncHandler(async (req: Request, res: Response) => {
-    const id: number = parseInt(req.params.id, 10);
-    const resultado = await this.productoService.getById(id);
-
-    if (!resultado) {
-      return res.status(404).json({ message: 'Product not found' });
+    const id = parseEnteroPositivo(req.params.id);
+    if (id === null) {
+      return res.status(400).json({ message: 'El id debe ser un número entero mayor o igual a 1' });
     }
 
+    const resultado = await this.productoService.getById(id);
     res.status(200).json(resultado);
   });
 
@@ -101,14 +106,17 @@ export class ProductoController {
     const body = req.body;
     const campos = req.files as { [fieldname: string]: Express.Multer.File[] };
 
-    console.log('[DEBUG] 🚀 Iniciando creación de producto:', body.nombre);
-    console.log('[DEBUG] 📋 Datos del cuerpo recibidos:', {
-      precio: body.precio,
-      marca_id: body.marca_id,
-      categoria_id: body.categoria_id,
-      plantillaId: body.plantillaId,
-      tipo: body.tipo,
-    });
+    const totalArchivos = (campos?.icono?.length ?? 0) + (campos?.imagenes?.length ?? 0);
+    const totalBytes = [...(campos?.icono ?? []), ...(campos?.imagenes ?? [])]
+      .reduce((sum, f) => sum + f.buffer.length, 0);
+    const memBefore = process.memoryUsage();
+    console.log(
+      `[createProducto] Archivos recibidos: ${totalArchivos} ` +
+      `(icono: ${campos?.icono?.length ?? 0}, imagenes: ${campos?.imagenes?.length ?? 0}), ` +
+      `tamaño total: ${(totalBytes / 1024).toFixed(1)} KB, ` +
+      `heap: ${(memBefore.heapUsed / 1024 / 1024).toFixed(1)} MB / ${(memBefore.heapTotal / 1024 / 1024).toFixed(1)} MB, ` +
+      `rss: ${(memBefore.rss / 1024 / 1024).toFixed(1)} MB`
+    );
 
     const producto: ProductoDTO = {
       nombre: body.nombre,
@@ -137,12 +145,13 @@ export class ProductoController {
       ...(campos?.imagenes || []),
     ];
 
-    const urls = await Promise.all(
-      todosLosArchivos.map((file) =>
-        this.imagenService.uploadToCloudinary(file.buffer)
-      )
+    const urls = await this.imagenService.subirArchivosEnLotes(todosLosArchivos);
+    const memAfter = process.memoryUsage();
+    console.log(
+      `[createProducto] Imagenes subidas: ${urls.length} URLs, ` +
+      `heap: ${(memAfter.heapUsed / 1024 / 1024).toFixed(1)} MB / ${(memAfter.heapTotal / 1024 / 1024).toFixed(1)} MB, ` +
+      `rss: ${(memAfter.rss / 1024 / 1024).toFixed(1)} MB`
     );
-    console.log('[DEBUG] ✅ Imagenes subidas a Cloudinary con éxito:', urls);
 
     const [urlPrincipal, ...urlsAdicionales] = urls;
     producto.imagen_url = urlPrincipal;
@@ -150,9 +159,12 @@ export class ProductoController {
       producto.imagenes = urlsAdicionales;
     }
 
-    console.log('[DEBUG] 💾 Guardando producto en base de datos con Prisma...');
+    console.log('[createProducto] Guardando producto en base de datos...');
+    const dbStart = Date.now();
     const newProducto = await this.productoService.create(producto);
-    console.log('[DEBUG] 🎉 Producto creado exitosamente con ID:', newProducto.id_producto);
+    console.log(
+      `[createProducto] Producto creado con ID: ${newProducto.id_producto} en ${Date.now() - dbStart}ms`
+    );
     res.status(201).json(newProducto);
   });
 
@@ -170,11 +182,7 @@ export class ProductoController {
     }
 
     if (files?.imagenes?.length) {
-      producto.imagenes = await Promise.all(
-        files.imagenes.map((file) =>
-          this.imagenService.uploadToCloudinary(file.buffer)
-        )
-      );
+      producto.imagenes = await this.imagenService.subirArchivosEnLotes(files.imagenes);
     }
 
     const updatedProducto = await this.productoService.update(id, producto);

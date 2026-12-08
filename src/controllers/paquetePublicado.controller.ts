@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { PaquetePublicadoService } from '../services/paquetePublicado.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { parseEnteroPositivo } from '../utils/numeros.js';
 import { CustomError } from '../errors/custom.error.js';
 
 export class PaquetePublicadoController {
@@ -8,6 +9,9 @@ export class PaquetePublicadoController {
 
   getAll = asyncHandler(async (req: Request, res: Response) => {
     const includeArchived = req.query.includeArchived === 'true';
+    // El admin necesita ver tambien los paquetes ya cerrados (Completo,
+    // Confirmado, Entregado, Cancelado), que el listado publico esconde.
+    const incluirCerrados = req.query.incluirCerrados === 'true';
 
     const pageVal = req.query.page;
     const limitVal = req.query.limit;
@@ -36,6 +40,7 @@ export class PaquetePublicadoController {
     const estados = req.query.estados
       ? (req.query.estados as string).split(',')
       : undefined;
+    const orden = req.query.orden ? (req.query.orden as string) : undefined;
 
     const skip = page && limit ? (page - 1) * limit : undefined;
     const take = limit;
@@ -47,7 +52,9 @@ export class PaquetePublicadoController {
       categorias,
       marcas,
       tiposPaquete,
-      estados
+      estados,
+      orden,
+      incluirCerrados
     );
 
     if (!paquetes) throw new CustomError('Paquetes no encontrados', 404);
@@ -58,7 +65,8 @@ export class PaquetePublicadoController {
         categorias,
         marcas,
         tiposPaquete,
-        estados
+        estados,
+        incluirCerrados
       );
       res.setHeader('X-Total-Count', total);
       res.setHeader('Access-Control-Expose-Headers', 'X-Total-Count');
@@ -117,17 +125,13 @@ export class PaquetePublicadoController {
 
   getPorCerrarse = asyncHandler(async (_req: Request, res: Response) => {
     const paquetes = await this.service.getPorCerrarse();
-    if (!paquetes || paquetes.length === 0)
-      throw new CustomError('No hay paquetes por cerrarse', 404);
-
-    res.status(200).json(paquetes);
+    res.status(200).json(paquetes ?? []);
   });
 
   async getByProductId(req: Request, res: Response, next: NextFunction) {
     try {
-      const { id } = req.params;
-      const idNum = Number(id);
-      if (!id || isNaN(idNum)) {
+      const idNum = parseEnteroPositivo(req.params.id);
+      if (idNum === null) {
         return res.status(400).json({ message: 'ID de producto no proporcionado o inválido' });
       }
 

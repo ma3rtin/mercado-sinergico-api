@@ -42,14 +42,16 @@ INSERT INTO EstadoPaquetePublicado (nombre) VALUES
 ('Cancelado');
 
 -- ============================ ESTADOPEDIDO ============================
--- id: 1=Pendiente, 2=Pagado, 3=Reembolsado, 4=En preparación, 5=En camino, 6=Recibido
+-- id: 1=Pendiente, 2=Pagado, 3=Reembolsado, 4=En preparación, 5=En camino, 6=Recibido, 7=Reservado, 8=Cancelado
 INSERT INTO EstadoPedido (nombre) VALUES
 ('Pendiente'),
 ('Pagado'),
 ('Reembolsado'),
 ('En preparación'),
 ('En camino'),
-('Recibido');
+('Recibido'),
+('Reservado'),
+('Cancelado');
 
 -- ============================ LOCALIDAD ============================
 -- El catálogo se instala con la migración 20260927000000; no depende de IDs fijos.
@@ -57,14 +59,14 @@ INSERT INTO EstadoPedido (nombre) VALUES
 -- ============================ USUARIO ============================
 -- id: 1=Admin(Admin123), 2=Juan Pérez(Clave123)
 -- id: 3=María, 4=Carlos, 5=Laura, 6=Pablo, 7=Ana  (todos: Clave123)
-INSERT INTO Usuario (email, nombre, contraseña, telefono, fecha_nac, imagen_url, rolId, localidadId, createdAt, updatedAt) VALUES
-('admin@admin.com',          'Administrador',  '$2b$10$bRN.9ubsi8pgl0Mun.oD/.dIMMmj2/gofIoiij5TyeEFVXFtLp/vW', '1122334455', '1990-01-01', 'https://www.pngmart.com/files/21/Admin-Profile-Vector-PNG-Photos.png',                                                                                    1, (SELECT id_localidad FROM Localidad WHERE nombre = 'CABA' AND activa = true), NOW(), NOW()),
-('prueba@prueba.com',        'Juan Pérez',     '$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1199887766', '1995-05-15', 'https://res.cloudinary.com/dinntdzos/image/upload/v1762726834/mercado_sinergico/ggeuhzy1wglrgtu1a8jm.png', 2, (SELECT id_localidad FROM Localidad WHERE nombre = 'Morón' AND activa = true), NOW(), NOW()),
-('maria.gomez@test.com',     'María Gómez',    '$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1155667788', '1992-03-14', 'https://i.pravatar.cc/150?img=47',                                                                                                               2, (SELECT id_localidad FROM Localidad WHERE nombre = 'CABA' AND activa = true), NOW(), NOW()),
-('carlos.diaz@test.com',     'Carlos Díaz',    '$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1144556677', '1988-07-22', 'https://i.pravatar.cc/150?img=12',                                                                                                               2, (SELECT id_localidad FROM Localidad WHERE nombre = 'Vicente López' AND activa = true), NOW(), NOW()),
-('laura.rodriguez@test.com', 'Laura Rodríguez','$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1166778899', '1995-11-05', 'https://i.pravatar.cc/150?img=23',                                                                                                               2, (SELECT id_localidad FROM Localidad WHERE nombre = 'Morón' AND activa = true), NOW(), NOW()),
-('pablo.martinez@test.com',  'Pablo Martínez', '$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1177889900', '1990-01-30', 'https://i.pravatar.cc/150?img=68',                                                                                                               2, (SELECT id_localidad FROM Localidad WHERE nombre = 'Avellaneda' AND activa = true), NOW(), NOW()),
-('ana.lopez@test.com',       'Ana López',      '$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1188990011', '1997-09-18', 'https://i.pravatar.cc/150?img=44',                                                                                                               2, (SELECT id_localidad FROM Localidad WHERE nombre = 'La Plata Centro' AND activa = true), NOW(), NOW());
+INSERT INTO Usuario (email, nombre, contraseña, telefono, fecha_nac, imagen_url, emailVerificadoEn, rolId, localidadId, createdAt, updatedAt) VALUES
+('admin@admin.com',          'Administrador',  '$2b$10$bRN.9ubsi8pgl0Mun.oD/.dIMMmj2/gofIoiij5TyeEFVXFtLp/vW', '1122334455', '1990-01-01', 'https://www.pngmart.com/files/21/Admin-Profile-Vector-PNG-Photos.png',                                                                                    NOW(), 1, (SELECT id_localidad FROM Localidad WHERE nombre = 'CABA' AND activa = true), NOW(), NOW()),
+('prueba@prueba.com',        'Juan Pérez',     '$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1199887766', '1995-05-15', 'https://res.cloudinary.com/dinntdzos/image/upload/v1762726834/mercado_sinergico/ggeuhzy1wglrgtu1a8jm.png', NOW(), 2, (SELECT id_localidad FROM Localidad WHERE nombre = 'Morón' AND activa = true), NOW(), NOW()),
+('maria.gomez@test.com',     'María Gómez',    '$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1155667788', '1992-03-14', 'https://i.pravatar.cc/150?img=47',                                                                                                               NOW(), 2, (SELECT id_localidad FROM Localidad WHERE nombre = 'CABA' AND activa = true), NOW(), NOW()),
+('carlos.diaz@test.com',     'Carlos Díaz',    '$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1144556677', '1988-07-22', 'https://i.pravatar.cc/150?img=12',                                                                                                               NOW(), 2, (SELECT id_localidad FROM Localidad WHERE nombre = 'Vicente López' AND activa = true), NOW(), NOW()),
+('laura.rodriguez@test.com', 'Laura Rodríguez','$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1166778899', '1995-11-05', 'https://i.pravatar.cc/150?img=23',                                                                                                               NOW(), 2, (SELECT id_localidad FROM Localidad WHERE nombre = 'Morón' AND activa = true), NOW(), NOW()),
+('pablo.martinez@test.com',  'Pablo Martínez', '$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1177889900', '1990-01-30', 'https://i.pravatar.cc/150?img=68',                                                                                                               NOW(), 2, (SELECT id_localidad FROM Localidad WHERE nombre = 'Avellaneda' AND activa = true), NOW(), NOW()),
+('ana.lopez@test.com',       'Ana López',      '$2b$10$W/AjjH9ka.qZKrz5a20jGuicKvHYaOJTCMageZNaM2amDrI7Gup2i', '1188990011', '1997-09-18', 'https://i.pravatar.cc/150?img=44',                                                                                                               NOW(), 2, (SELECT id_localidad FROM Localidad WHERE nombre = 'La Plata Centro' AND activa = true), NOW(), NOW());
 
 -- ============================ DIRECCION ============================
 INSERT INTO Direccion (usuarioId, localidadId, codigo_postal, calle, numero, piso, departamento) VALUES
