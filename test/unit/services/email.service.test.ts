@@ -70,6 +70,33 @@ describe("EmailService", () => {
     expect(payload.bcc).toEqual(["ana@test.com", "juan@test.com", "maria@test.com"]);
   });
 
+  it("debería partir la copia oculta en tandas que respeten el límite del proveedor", async () => {
+    const para = Array.from({ length: 120 }, (_, i) => `comprador${i}@test.com`);
+
+    const ok = await service.enviarEmail({ para, asunto: "Aviso grande", cuerpoHtml: "<p>Hola</p>" });
+
+    expect(ok).toBe(true);
+    const tandas = mockSendMail.mock.calls.map(([payload]) => payload);
+    expect(tandas.map((t) => t.bcc.length)).toEqual([49, 49, 22]);
+    expect(tandas.every((t) => t.to === envs.MAILER_EMAIL && t.cc === undefined)).toBe(true);
+    expect(new Set(tandas.flatMap((t) => t.bcc)).size).toBe(120);
+  });
+
+  it("debería seguir con las demás tandas y retornar false si falla una", async () => {
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockSendMail
+      .mockResolvedValueOnce({ messageId: "1" })
+      .mockRejectedValueOnce(new Error("SMTP caído"))
+      .mockResolvedValueOnce({ messageId: "3" });
+    const para = Array.from({ length: 120 }, (_, i) => `comprador${i}@test.com`);
+
+    const ok = await service.enviarEmail({ para, asunto: "Aviso grande", cuerpoHtml: "<p>Hola</p>" });
+
+    expect(ok).toBe(false);
+    expect(mockSendMail).toHaveBeenCalledTimes(3);
+    consoleErrorSpy.mockRestore();
+  });
+
   it("debería retornar false y registrar los pedidoIds si el transporter falla (error SMTP)", async () => {
     const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     mockSendMail.mockRejectedValue(new Error("SMTP connection refused"));

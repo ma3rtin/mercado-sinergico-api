@@ -14,7 +14,12 @@ interface EnviarEmailOptions {
     pedidoIds?: number[]; // IDs de pedido asociados para trazabilidad ante fallos
 }
 
+// Resend acepta hasta 50 destinatarios por mensaje contando el `to`.
+export const MAX_BCC_POR_ENVIO = 49;
+
 export class EmailService {
+    // Los defaults de nodemailer llegan a minutos, y las acciones del admin
+    // esperan el envío después de haber cambiado el estado del paquete.
     private transporter = nodemailer.createTransport({
         service: envs.MAILER_SERVICE === 'gmail' ? 'gmail' : undefined,
         host: envs.MAILER_SERVICE === 'resend' ? 'smtp.resend.com' : undefined,
@@ -24,6 +29,9 @@ export class EmailService {
             user: envs.MAILER_SERVICE === 'resend' ? 'resend' : envs.MAILER_EMAIL,
             pass: envs.MAILER_SECRET_KEY,
         },
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 20_000,
     });
 
     constructor() { }
@@ -53,20 +61,33 @@ export class EmailService {
                 throw new Error('Se debe proveer al menos un destinatario válido');
             }
 
-            const camposDestinatarios =
-                destinatariosUnicos.length === 1
-                    ? { to: destinatariosUnicos[0] }
-                    : { to: envs.MAILER_EMAIL, bcc: destinatariosUnicos };
+            const base = { from: envs.MAILER_EMAIL, subject: asunto, html: htmlToSend, attachments: adjuntos };
 
-            await this.transporter.sendMail({
-                from: envs.MAILER_EMAIL,
-                ...camposDestinatarios,
-                subject: asunto,
-                html: htmlToSend,
-                attachments: adjuntos,
-            });
+            if (destinatariosUnicos.length === 1) {
+                await this.transporter.sendMail({ ...base, to: destinatariosUnicos[0] });
+                return true;
+            }
 
-            return true;
+            // Una tanda que falla no corta las demás: mejor que le llegue a la
+            // mayoría que a nadie. El false avisa que hay que revisar el log.
+            let tandasFallidas = 0;
+            const totalTandas = Math.ceil(destinatariosUnicos.length / MAX_BCC_POR_ENVIO);
+            for (let i = 0; i < destinatariosUnicos.length; i += MAX_BCC_POR_ENVIO) {
+                const bcc = destinatariosUnicos.slice(i, i + MAX_BCC_POR_ENVIO);
+                try {
+                    await this.transporter.sendMail({ ...base, to: envs.MAILER_EMAIL, bcc });
+                } catch (error) {
+                    tandasFallidas++;
+                    console.error(
+                        `Error enviando tanda ${i / MAX_BCC_POR_ENVIO + 1}/${totalTandas} (${bcc.length} destinatarios)` +
+                            (pedidoIds && pedidoIds.length > 0 ? ` [pedidoIds: ${pedidoIds.join(', ')}]` : '') +
+                            ':',
+                        error
+                    );
+                }
+            }
+
+            return tandasFallidas === 0;
         } catch (error) {
             const contextoPedidos =
                 pedidoIds && pedidoIds.length > 0
