@@ -1,8 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 
-// Contrato de T-001: a diferencia de paquetePublicado.routes.test.ts, acá el
-// servicio es el real. Prisma ignora el select en el mock y devuelve los
+// A diferencia de paquetePublicado.routes.test.ts, acá el servicio es el real. Prisma ignora el select en el mock y devuelve los
 // pedidos completos, así que lo que se prueba es lo que sale por la respuesta.
 
 jest.mock('../../../src/prisma/client', () => {
@@ -73,7 +72,7 @@ function filaConCompradores() {
   };
 }
 
-describe('Contrato público de paquetes publicados (T-001)', () => {
+describe('Contrato público de paquetes publicados', () => {
   let app: express.Express;
   let prismaMocks: ReturnType<typeof require>['__mocks'];
 
