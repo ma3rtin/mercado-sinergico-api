@@ -246,6 +246,47 @@ describe("UsuarioService", () => {
     expect(result?.email).toBe("test@example.com");
   });
 
+  it("obtenerUsuario no devuelve la contraseña ni el rolId", async () => {
+    mocks.mockUsuarioFindUnique.mockResolvedValueOnce({
+      id: 1,
+      email: "test@example.com",
+      contraseña: "hashedPassword",
+      rolId: 2,
+      nombre: "Test User",
+      rol: { nombre: "Usuario" },
+      localidad: null,
+      direccion: null,
+    });
+
+    const result = await service.obtenerUsuario(1);
+
+    expect(result).not.toHaveProperty("contraseña");
+    expect(result).not.toHaveProperty("rolId");
+    expect(result?.rol?.nombre).toBe("Usuario");
+  });
+
+  it("actualizarUsuario devuelve el perfil sin la contraseña aunque se haya cambiado", async () => {
+    mocks.mockUsuarioUpdate.mockResolvedValueOnce({
+      id: 1,
+      email: "test@example.com",
+      contraseña: "nuevoHash",
+      rolId: 2,
+    });
+    mocks.mockUsuarioFindUnique.mockResolvedValueOnce({
+      id: 1,
+      email: "test@example.com",
+      contraseña: "nuevoHash",
+      rolId: 2,
+      localidad: null,
+      direccion: null,
+    });
+
+    const result = await service.actualizarUsuario(1, { contraseña: "Nueva123!" });
+
+    expect(result).not.toHaveProperty("contraseña");
+    expect(result).not.toHaveProperty("rolId");
+  });
+
   it("debería actualizar un usuario", async () => {
     mocks.mockUsuarioUpdate.mockResolvedValueOnce({
       id: 1,
