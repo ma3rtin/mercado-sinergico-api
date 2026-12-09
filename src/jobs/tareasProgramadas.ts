@@ -2,7 +2,7 @@ import cron from 'node-cron';
 import { prisma } from '../prisma/client.js';
 import { PaquetePublicadoService } from '../services/paquetePublicado.service.js';
 import { ESTADO_PAQUETE } from '../constants/estado-paquete.js';
-import { ESTADO_PEDIDO } from '../constants/estado-pedido.js';
+import { ESTADOS_PEDIDO_ACTIVOS } from '../constants/estado-pedido.js';
 
 export const ARGENTINA_TIMEZONE = 'America/Argentina/Buenos_Aires';
 
@@ -42,13 +42,6 @@ export async function procesarPaquetesVencidos(
 ): Promise<void> {
   console.log('[Cron] Verificando paquetes con fecha_fin vencida...');
   const ahora = new Date();
-  const estadosActivosPedido: number[] = [
-    ESTADO_PEDIDO.PAGADO,
-    ESTADO_PEDIDO.RESERVADO,
-    ESTADO_PEDIDO.EN_PREPARACION,
-    ESTADO_PEDIDO.EN_CAMINO,
-    ESTADO_PEDIDO.RECIBIDO,
-  ];
 
   try {
     const paquetesVencidos = await prisma.paquetePublicado.findMany({
@@ -62,7 +55,7 @@ export async function procesarPaquetesVencidos(
         cant_productos_reservados: true,
         pedidos: {
           where: {
-            estadoId: { in: estadosActivosPedido },
+            estadoId: { in: ESTADOS_PEDIDO_ACTIVOS },
           },
           select: {
             id_pedido: true,

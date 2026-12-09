@@ -10,7 +10,7 @@ import { mercadoPagoService } from '../payments/mercadopago/mercadopago.service.
 import { ImagenService } from './imagen.service.js';
 import { despachadorEventosApp, DespachadorEventos } from '../events/despachadorEventos.js';
 
-import { ESTADO_PEDIDO } from '../constants/estado-pedido.js';
+import { ESTADO_PEDIDO, ESTADOS_PEDIDO_ACTIVOS } from '../constants/estado-pedido.js';
 import { ESTADO_PAQUETE } from '../constants/estado-paquete.js';
 
 import {
@@ -41,6 +41,16 @@ function construirOrderByPaquetes(
   return criterio ? [criterio, DESEMPATE_PAQUETES] : [DESEMPATE_PAQUETES];
 }
 
+const COOLDOWN_NOTIFICACION_MS = 24 * 60 * 60 * 1000;
+
+function formatearTiempoRestante(ms: number): string {
+  const totalMinutos = Math.ceil(ms / 60000);
+  const horas = Math.floor(totalMinutos / 60);
+  const minutos = totalMinutos % 60;
+  if (horas === 0) return `${minutos} min`;
+  return `${horas} h ${minutos} min`;
+}
+
 export class PaquetePublicadoService {
   private prisma = prisma;
   private emailService = new EmailService();
@@ -51,16 +61,8 @@ export class PaquetePublicadoService {
   private _mapComputedFields<T extends PaqueteComputable>(paquete: T) {
     if (!paquete) return paquete;
 
-    // "Involucrados": Pagado (2), En preparación (4), En camino (5), Recibido (6), Reservado (7)
-    const estadosActivos: number[] = [
-      ESTADO_PEDIDO.PAGADO,
-      ESTADO_PEDIDO.EN_PREPARACION,
-      ESTADO_PEDIDO.EN_CAMINO,
-      ESTADO_PEDIDO.RECIBIDO,
-      ESTADO_PEDIDO.RESERVADO,
-    ];
     const pedidosActivos = (paquete.pedidos || []).filter(
-      (p) => p.estadoId && estadosActivos.includes(p.estadoId as number)
+      (p) => p.estadoId && ESTADOS_PEDIDO_ACTIVOS.includes(p.estadoId as number)
     );
 
     const usuariosIds = new Set(pedidosActivos.map((p) => p.usuario?.id || p.usuarioId));
@@ -120,7 +122,6 @@ export class PaquetePublicadoService {
       },
     };
   }
-
   // ─── Include estándar para includes completos ────────────────────────────────
 
   private get _includeCompleto() {
@@ -374,7 +375,7 @@ export class PaquetePublicadoService {
       return this._sanitizarPublico(mapeado);
     }
 
-    const mappedPedidos = pedidos.map((p) => {
+    const mappedPedidos = (pedidos || []).map((p) => {
       const pRecord = p as PedidoComputable;
       const { detalles, ...pRest } = pRecord;
       return { ...pRest, pedidoProductos: detalles };
@@ -857,6 +858,44 @@ export class PaquetePublicadoService {
     });
   }
 
+  private async _enviarEmailCompradores(
+    paqueteId: number,
+    pedidos: Array<{ id_pedido?: number; usuario: { email: string } }>,
+    opciones: {
+      asunto: string;
+      template: string;
+      context: Record<string, unknown>;
+    }
+  ): Promise<{ enviado: boolean; notificados: number }> {
+    const correos = [...new Set(pedidos.map((p) => p.usuario.email))];
+    if (correos.length === 0) {
+      return { enviado: true, notificados: 0 };
+    }
+
+    const pedidoIds = [
+      ...new Set(
+        pedidos
+          .map((p) => p.id_pedido)
+          .filter((pid): pid is number => typeof pid === 'number')
+      ),
+    ];
+
+    const enviado = await this.emailService.enviarEmail({
+      para: correos,
+      ...opciones,
+      ...(pedidoIds.length > 0 ? { pedidoIds } : {}),
+    });
+
+    if (!enviado) {
+      console.error(
+        `[Email] Fallo al enviar "${opciones.template}" para paquete ${paqueteId}` +
+          (pedidoIds.length > 0 ? ` (pedidoIds: ${pedidoIds.join(', ')})` : '')
+      );
+    }
+
+    return { enviado, notificados: correos.length };
+  }
+
   async marcarCompleto(id: number) {
     // Primero buscar, después actualizar
     const paquete = await this.prisma.paquetePublicado.findUnique({
@@ -886,27 +925,22 @@ export class PaquetePublicadoService {
       },
       include: { usuario: true },
     });
-    const correosCompradores = [...new Set(pedidosActivos.map((p) => p.usuario.email))];
-
-    if (correosCompradores.length > 0) {
-      this.emailService.enviarEmail({
-        para: correosCompradores,
-        asunto: `¡Grupo completo! - ${paquete.paqueteBase?.nombre}`,
-        template: 'comprador-paquete-completo',
-        context: {
-          nombrePaquete: paquete.paqueteBase?.nombre,
-          nombreUsuario: 'Comprador',
-          esEnergico: paquete.tipo === 'ENERGICO',
-        },
-      });
-    }
+    await this._enviarEmailCompradores(id, pedidosActivos, {
+      asunto: `¡Grupo completo! - ${paquete.paqueteBase?.nombre}`,
+      template: 'comprador-paquete-completo',
+      context: {
+        nombrePaquete: paquete.paqueteBase?.nombre,
+        nombreUsuario: 'Comprador',
+        esEnergico: paquete.tipo === 'ENERGICO',
+      },
+    });
 
     const admins = await this.prisma.usuario.findMany({
       where: { rol: { nombre: 'Administrador' } },
     });
     const correosAdmins = admins.map((a: { email: string }) => a.email);
     if (correosAdmins.length > 0) {
-      this.emailService.enviarEmail({
+      const enviadoAdmin = await this.emailService.enviarEmail({
         para: correosAdmins,
         asunto: `Acción requerida: Paquete completo - ${paquete.paqueteBase?.nombre}`,
         template: 'admin-paquete-completo',
@@ -915,6 +949,9 @@ export class PaquetePublicadoService {
           paqueteId: id,
         },
       });
+      if (!enviadoAdmin) {
+        console.error(`[Email] Fallo al enviar "admin-paquete-completo" para paquete ${id}`);
+      }
     }
 
     return { message: 'Paquete marcado como completo', id };
@@ -959,21 +996,16 @@ export class PaquetePublicadoService {
       where: { paquetePublicadoId: id, estadoId: ESTADO_PEDIDO.EN_PREPARACION },
       include: { usuario: true },
     });
-    const correosCompradores = [...new Set(pedidosEnPrep.map((p) => p.usuario.email))];
+    const { notificados } = await this._enviarEmailCompradores(id, pedidosEnPrep, {
+      asunto: `¡Tu pedido está confirmado! - ${paquete.nombre || paquete.paqueteBase.nombre}`,
+      template: 'comprador-pedido-confirmado',
+      context: {
+        nombrePaquete: paquete.nombre || paquete.paqueteBase.nombre,
+        esEnergico: paquete.tipo === 'ENERGICO',
+      },
+    });
 
-    if (correosCompradores.length > 0) {
-      this.emailService.enviarEmail({
-        para: correosCompradores,
-        asunto: `¡Tu pedido está confirmado! - ${paquete.nombre || paquete.paqueteBase.nombre}`,
-        template: 'comprador-pedido-confirmado',
-        context: {
-          nombrePaquete: paquete.nombre || paquete.paqueteBase.nombre,
-          esEnergico: paquete.tipo === 'ENERGICO',
-        },
-      });
-    }
-
-    return { message: 'Compra confirmada. Pedidos en preparación.', notificados: correosCompradores.length };
+    return { message: 'Compra confirmada. Pedidos en preparación.', notificados };
   }
 
   /**
@@ -1045,25 +1077,20 @@ export class PaquetePublicadoService {
       where: { ...filtroIds, estadoId: ESTADO_PEDIDO.EN_CAMINO },
       include: { usuario: true },
     });
-    const correosCompradores = [...new Set(pedidosAfectados.map((p) => p.usuario.email))];
-
-    if (correosCompradores.length > 0) {
-      this.emailService.enviarEmail({
-        para: correosCompradores,
-        asunto: `Tu pedido llega hoy - ${paquete.nombre || paquete.paqueteBase.nombre}`,
-        template: 'comprador-pedido-en-camino',
-        context: {
-          nombrePaquete: paquete.nombre || paquete.paqueteBase.nombre,
-          esEnergico: paquete.tipo === 'ENERGICO',
-        },
-      });
-    }
+    const { notificados } = await this._enviarEmailCompradores(id, pedidosAfectados, {
+      asunto: `Tu pedido llega hoy - ${paquete.nombre || paquete.paqueteBase.nombre}`,
+      template: 'comprador-pedido-en-camino',
+      context: {
+        nombrePaquete: paquete.nombre || paquete.paqueteBase.nombre,
+        esEnergico: paquete.tipo === 'ENERGICO',
+      },
+    });
 
     despachadorEventosApp.emit(DespachadorEventos.PEDIDOS_EN_CAMINO, { paqueteId: id, pedidoIds });
 
     return {
       message: 'Pedidos marcados como en camino',
-      notificados: correosCompradores.length,
+      notificados,
     };
   }
 
@@ -1102,8 +1129,6 @@ export class PaquetePublicadoService {
       },
       include: { usuario: true },
     });
-    const correosCompradores = [...new Set(pedidosAfectados.map((p) => p.usuario.email))];
-
     const pedidoPagoService = new PedidoPagoService(mercadoPagoService);
     await pedidoPagoService.cancelarPaqueteYReembolsar(id);
 
@@ -1112,13 +1137,12 @@ export class PaquetePublicadoService {
       include: { paqueteBase: true },
     });
 
-    if (correosCompradores.length > 0 && paquete?.paqueteBase?.nombre) {
+    if (paquete?.paqueteBase?.nombre) {
       const asunto = paquete.tipo === 'ENERGICO'
         ? `Paquete cancelado - ${paquete.nombre || paquete.paqueteBase.nombre}`
         : `Paquete cancelado y reembolsado - ${paquete.nombre || paquete.paqueteBase.nombre}`;
 
-      this.emailService.enviarEmail({
-        para: correosCompradores,
+      await this._enviarEmailCompradores(id, pedidosAfectados, {
         asunto,
         template: 'comprador-paquete-cancelado',
         context: {
@@ -1144,6 +1168,15 @@ export class PaquetePublicadoService {
     });
     if (!paquete) throw new CustomError('Paquete no encontrado', 404);
 
+    // Anti-spam: cooldown de 24hs desde la última notificación.
+    if (paquete.ultimaNotificacion) {
+      const tiempoTranscurridoMs = Date.now() - new Date(paquete.ultimaNotificacion).getTime();
+      const faltaMs = COOLDOWN_NOTIFICACION_MS - tiempoTranscurridoMs;
+      if (faltaMs > 0) {
+        throw new CustomError(`Podés volver a notificar en ${formatearTiempoRestante(faltaMs)}`, 429);
+      }
+    }
+
     const pedidosActivos = await this.prisma.pedido.findMany({
       where: {
         paquetePublicadoId: id,
@@ -1160,20 +1193,29 @@ export class PaquetePublicadoService {
       include: { usuario: true },
     });
 
-    const correos = [...new Set(pedidosActivos.map((p) => p.usuario.email))];
-
-    if (correos.length === 0) {
-      return { mensaje: 'No hay compradores activos para notificar.', notificados: 0 };
-    }
-
-    await this.emailService.enviarEmail({
-      para: correos,
+    const { enviado, notificados } = await this._enviarEmailCompradores(id, pedidosActivos, {
       asunto: `Aviso sobre tu pedido - ${paquete.paqueteBase?.nombre}`,
       template: 'comprador-aviso-cierre',
       context: { nombrePaquete: paquete.paqueteBase?.nombre },
     });
 
-    return { mensaje: 'Notificación enviada correctamente.', notificados: correos.length };
+    if (notificados === 0) {
+      return { mensaje: 'No hay compradores activos para notificar.', notificados: 0 };
+    }
+
+    if (!enviado) {
+      throw new CustomError(
+        'No se pudo enviar la notificación por correo. Intentá nuevamente más tarde.',
+        503
+      );
+    }
+
+    await this.prisma.paquetePublicado.update({
+      where: { id_paquete_publicado: id },
+      data: { ultimaNotificacion: new Date() },
+    });
+
+    return { mensaje: 'Notificación enviada correctamente.', notificados };
   }
 
   async archivar(id: number, archivado: boolean) {
@@ -1250,7 +1292,7 @@ export class PaquetePublicadoService {
     }
 
     const pedidosAprobados = (paquete.pedidos || []).filter(
-      (ped) => ped.estadoId !== 1 && ped.estadoId !== 3
+      (ped) => ESTADOS_PEDIDO_ACTIVOS.includes(ped.estadoId)
     );
 
     const consolidado = new Map<
@@ -1375,9 +1417,9 @@ export class PaquetePublicadoService {
       throw new CustomError('Paquete no encontrado', 404);
     }
 
-    // Filtrar pedidos aprobados (todos los que no son Pendientes (1) ni Reembolsados (3))
+    // Filtrar pedidos aprobados/activos (excluye Pendiente, Reembolsado y Cancelado)
     const pedidosAprobados = (paquete.pedidos || []).filter(
-      (ped) => ped.estadoId !== 1 && ped.estadoId !== 3
+      (ped) => ESTADOS_PEDIDO_ACTIVOS.includes(ped.estadoId)
     );
 
     const dataRows: (string | number)[][] = [];
@@ -1397,10 +1439,11 @@ export class PaquetePublicadoService {
 
       let estadoLabel = 'Desconocido';
       switch (ped.estadoId) {
-        case 2: estadoLabel = 'Pagado'; break;
-        case 4: estadoLabel = 'En preparación'; break;
-        case 5: estadoLabel = 'En camino'; break;
-        case 6: estadoLabel = 'Recibido'; break;
+        case ESTADO_PEDIDO.PAGADO: estadoLabel = 'Pagado'; break;
+        case ESTADO_PEDIDO.EN_PREPARACION: estadoLabel = 'En preparación'; break;
+        case ESTADO_PEDIDO.EN_CAMINO: estadoLabel = 'En camino'; break;
+        case ESTADO_PEDIDO.RECIBIDO: estadoLabel = 'Recibido'; break;
+        case ESTADO_PEDIDO.RESERVADO: estadoLabel = 'Reservado'; break;
         default: estadoLabel = ped.estado?.nombre || 'N/A';
       }
 
