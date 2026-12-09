@@ -11,6 +11,7 @@ interface EnviarEmailOptions {
     context?: Record<string, unknown>;     // Variables to pass to the template
     cuerpoHtml?: string; // Fallback HTML
     adjuntos?: nodemailer.SendMailOptions['attachments'];
+    pedidoIds?: number[]; // IDs de pedido asociados para trazabilidad ante fallos
 }
 
 export class EmailService {
@@ -28,7 +29,7 @@ export class EmailService {
     constructor() { }
 
     async enviarEmail(opciones: EnviarEmailOptions): Promise<boolean> {
-        const { para, asunto, template, context, cuerpoHtml, adjuntos = [] } = opciones;
+        const { para, asunto, template, context, cuerpoHtml, adjuntos = [], pedidoIds } = opciones;
 
         let htmlToSend = cuerpoHtml || '';
 
@@ -67,7 +68,11 @@ export class EmailService {
 
             return true;
         } catch (error) {
-            console.error('Error enviando email: ', error);
+            const contextoPedidos =
+                pedidoIds && pedidoIds.length > 0
+                    ? ` [pedidoIds: ${pedidoIds.join(', ')}]`
+                    : '';
+            console.error(`Error enviando email${contextoPedidos}:`, error);
             return false;
         }
     }

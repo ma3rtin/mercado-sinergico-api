@@ -66,20 +66,26 @@ describe("EmailService", () => {
     expect(ok).toBe(true);
     const payload = mockSendMail.mock.calls[0][0];
     expect(payload.to).toBe(envs.MAILER_EMAIL);
+    expect(payload.cc).toBeUndefined();
     expect(payload.bcc).toEqual(["ana@test.com", "juan@test.com", "maria@test.com"]);
   });
 
-  it("debería retornar false si el transporter falla (error SMTP)", async () => {
+  it("debería retornar false y registrar los pedidoIds si el transporter falla (error SMTP)", async () => {
     const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     mockSendMail.mockRejectedValue(new Error("SMTP connection refused"));
 
     const ok = await service.enviarEmail({
-      para: ["ana@test.com", "juan@test.com"],
+      para: ["ana@test.com", "juan@test.com", "maria@test.com"],
       asunto: "Fallo SMTP",
       cuerpoHtml: "<p>Hola</p>",
+      pedidoIds: [101, 102, 103],
     });
 
     expect(ok).toBe(false);
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("[pedidoIds: 101, 102, 103]"),
+      expect.any(Error)
+    );
     consoleErrorSpy.mockRestore();
   });
 

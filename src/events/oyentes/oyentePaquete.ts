@@ -10,7 +10,7 @@ import { ESTADO_PAQUETE } from '../../constants/estado-paquete.js';
 // ─── PAQUETE_COMPLETO ─────────────────────────────────────────────────────────
 // Triggered by: pago aprobado que llena la capacidad del paquete.
 // Acción: cambiar estado a Completo, notificar compradores y admins.
-despachadorEventosApp.on(DespachadorEventos.PAQUETE_COMPLETO, async (paqueteId: number) => {
+export async function manejarPaqueteCompleto(paqueteId: number): Promise<void> {
     try {
         console.log(`[Evento] PAQUETE_COMPLETO → paquete ID: ${paqueteId}`);
 
@@ -38,9 +38,16 @@ despachadorEventosApp.on(DespachadorEventos.PAQUETE_COMPLETO, async (paqueteId: 
             include: { usuario: true },
         });
         const correosCompradores = [...new Set(pedidosActivos.map(p => p.usuario.email))];
+        const pedidoIds = [
+            ...new Set(
+                pedidosActivos
+                    .map(p => p.id_pedido)
+                    .filter((pid): pid is number => typeof pid === 'number')
+            ),
+        ];
 
         if (correosCompradores.length > 0) {
-            await emailService.enviarEmail({
+            const enviado = await emailService.enviarEmail({
                 para: correosCompradores,
                 asunto: `¡Grupo completo! - ${paquete.paqueteBase.nombre}`,
                 template: 'comprador-paquete-completo',
@@ -48,26 +55,40 @@ despachadorEventosApp.on(DespachadorEventos.PAQUETE_COMPLETO, async (paqueteId: 
                     nombrePaquete: paquete.paqueteBase.nombre,
                     esEnergico: paquete.tipo === 'ENERGICO',
                 },
+                ...(pedidoIds.length > 0 ? { pedidoIds } : {}),
             });
-            console.log(`[Evento] Mail "paquete completo" enviado a ${correosCompradores.length} comprador/es.`);
+            if (enviado) {
+                console.log(`[Evento] Mail "paquete completo" enviado a ${correosCompradores.length} comprador/es.`);
+            } else {
+                console.error(
+                    `[Evento] Fallo al enviar mail "paquete completo" para paquete ${paqueteId}` +
+                        (pedidoIds.length > 0 ? ` (pedidoIds: ${pedidoIds.join(', ')})` : '')
+                );
+            }
         }
 
         // Notificar admins
         const admins = await prisma.usuario.findMany({ where: { rol: { nombre: 'Administrador' } } });
         const correosAdmins = admins.map((a: { email: string }) => a.email);
         if (correosAdmins.length > 0) {
-            await emailService.enviarEmail({
+            const enviadoAdmin = await emailService.enviarEmail({
                 para: correosAdmins,
                 asunto: `Acción requerida: Paquete completo - ${paquete.paqueteBase.nombre}`,
                 template: 'admin-paquete-completo',
                 context: { nombrePaquete: paquete.paqueteBase.nombre, paqueteId },
             });
-            console.log(`[Evento] Alerta admin enviada a ${correosAdmins.length} administrador/es.`);
+            if (enviadoAdmin) {
+                console.log(`[Evento] Alerta admin enviada a ${correosAdmins.length} administrador/es.`);
+            } else {
+                console.error(`[Evento] Fallo al enviar alerta admin "paquete completo" para paquete ${paqueteId}`);
+            }
         }
     } catch (error) {
         console.error('[Evento Error] PAQUETE_COMPLETO:', error);
     }
-});
+}
+
+despachadorEventosApp.on(DespachadorEventos.PAQUETE_COMPLETO, manejarPaqueteCompleto);
 
 // ─── PAQUETE_ENTREGADO ────────────────────────────────────────────────────────
 // Triggered by: admin marca el paquete como Entregado.
