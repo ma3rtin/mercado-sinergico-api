@@ -7,7 +7,7 @@ import { UsuarioUpdateDTO } from '../dtos/usuario/usuarioUpdate.dto.js';
 import type { Direccion, Prisma, Usuario, Localidad, Zona } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 
-export type UsuarioMapeado = Usuario & {
+export type UsuarioMapeado = Omit<Usuario, 'contraseña' | 'rolId'> & {
   rol: { nombre: string } | null;
   localidad: (Localidad & { zonas: Zona[] }) | null;
   direccion: (Direccion & { localidad: (Localidad & { zonas: Zona[] }) | null }) | null;
@@ -222,8 +222,12 @@ export class UsuarioService {
       };
     };
 
+    // Se sacan a mano y no con `omit` para que el contrato se pueda testear
+    // con Prisma mockeado.
+    const { contraseña: _contraseña, rolId: _rolId, ...publico } = user;
+
     return {
-      ...user,
+      ...publico,
       localidad: mapLocalidad(user.localidad),
       direccion: user.direccion ? {
         ...user.direccion,
@@ -235,7 +239,7 @@ export class UsuarioService {
   public async actualizarUsuario(
     userId: number,
     datos: Partial<UsuarioDTO>
-  ): Promise<Usuario> {
+  ): Promise<UsuarioMapeado> {
     const { email, nombre, telefono, fecha_nac, contraseña, imagen_url, localidad_id, calle, numero, piso, dpto, cp, observaciones, contraseñaActual } = datos as UsuarioUpdateDTO;
 
     let contraseñaHash: string | undefined = undefined;
@@ -318,7 +322,10 @@ export class UsuarioService {
       });
     }
 
-    return (await this.obtenerUsuario(userId)) ?? usuario;
+    const actualizado = await this.obtenerUsuario(userId);
+    if (actualizado) return actualizado;
+    const { contraseña: _contraseña, rolId: _rolId, ...publico } = usuario;
+    return { ...publico, rol: null, localidad: null, direccion: null };
   }
 
   public async verificarEmail(tokenPlano: string): Promise<void> {
