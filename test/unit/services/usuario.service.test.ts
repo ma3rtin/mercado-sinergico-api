@@ -246,7 +246,6 @@ describe("UsuarioService", () => {
     expect(result?.email).toBe("test@example.com");
   });
 
-  // Contrato de T-003: el perfil propio no lleva el hash ni campos internos.
   it("obtenerUsuario no devuelve la contraseña ni el rolId", async () => {
     mocks.mockUsuarioFindUnique.mockResolvedValueOnce({
       id: 1,
