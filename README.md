@@ -28,16 +28,9 @@ npm install
 ```
 
 ### 3. Configurar variables de entorno
-Crear un archivo `.env` copiando las claves del `.env.example` con sus valores reales (DB, Firebase, etc).  
-Ejemplo básico:
+Copiar `.env.example` a `.env` y reemplazar los placeholders por credenciales **de prueba** (base local, usuarios de prueba de Mercado Pago, etc.). Nunca usar valores de producción en local: leer la advertencia al principio de `.env.example`.
 
-```env
-PORT=3000
-DATABASE_URL="mysql://user:password@host:port/db"
-FIREBASE_PROJECT_ID="..."
-FIREBASE_PRIVATE_KEY="..."
-FIREBASE_CLIENT_EMAIL="..."
-```
+Los placeholders pasan la validación de arranque, así que un valor sin reemplazar no frena el servidor: falla recién al usar ese servicio.
 
 ### 4. Ejecutar migraciones de Prisma
 ```bash
