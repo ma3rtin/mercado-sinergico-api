@@ -1,5 +1,13 @@
 import { AddressInfo } from "node:net";
 import { Router } from "express";
+
+jest.mock("../../../src/prisma/client", () => ({
+  prisma: {
+    $queryRaw: jest.fn().mockResolvedValue([{ 1: 1 }]),
+    $disconnect: jest.fn().mockResolvedValue(undefined),
+  },
+}));
+
 import { crearControladorApagado } from "../../../src/server/gracefulShutdown";
 import { Server } from "../../../src/server/server";
 
@@ -97,6 +105,9 @@ describe("gracefulShutdown (SIGTERM / SIGINT)", () => {
 
     const server = new Server({ port: 0, routes: router });
     const httpServer = server.start();
+    if (!httpServer.listening) {
+      await new Promise<void>((resolve) => httpServer.once("listening", resolve));
+    }
     const { port } = httpServer.address() as AddressInfo;
 
     const controlador = crearControladorApagado({

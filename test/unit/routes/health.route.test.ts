@@ -1,5 +1,12 @@
 import express from "express";
 import request from "supertest";
+
+jest.mock("../../../src/prisma/client", () => ({
+  prisma: {
+    $queryRaw: jest.fn(),
+  },
+}));
+
 import { crearHealthRouter } from "../../../src/routes/health.route";
 
 describe("GET /health", () => {

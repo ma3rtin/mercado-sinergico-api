@@ -1,5 +1,4 @@
 import { Router, Request, Response } from 'express';
-import { prisma } from '../prisma/client.js';
 import { obtenerBuildSha } from '../utils/buildInfo.js';
 import { logger } from '../utils/logger.js';
 import { alertaService, AlertaService } from '../services/alerta.service.js';
@@ -14,6 +13,7 @@ export interface HealthRouterDeps {
 }
 
 async function verificarDbDefault(): Promise<void> {
+  const { prisma } = await import('../prisma/client.js');
   await prisma.$queryRaw`SELECT 1`;
 }
 
