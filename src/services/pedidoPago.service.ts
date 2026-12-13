@@ -5,6 +5,10 @@ import { despachadorEventosApp, DespachadorEventos } from '../events/despachador
 
 import { ESTADO_PEDIDO } from '../constants/estado-pedido.js';
 import { ESTADO_PAQUETE } from '../constants/estado-paquete.js';
+import {
+  lanzarErrorPerfilIncompleto,
+  verificarPerfilCompleto,
+} from '../utils/perfilCompleto.js';
 
 export class PedidoPagoService {
   private prisma = prisma;
@@ -46,27 +50,29 @@ export class PedidoPagoService {
   }
 
   public async iniciarPago(pedidoId: number, usuarioId: number) {
-    const pedido = await this.prisma.pedido.findUnique({
-      where: { id_pedido: pedidoId },
-      include: {
-        detalles: {
-          include: {
-            producto: {
-              select: {
-                nombre: true,
-                tipo: true, // Necesario para validar ENERGICO/SINERGICO
-                stock: true,
+    const [pedido, perfilCompleto] = await Promise.all([
+      this.prisma.pedido.findUnique({
+        where: { id_pedido: pedidoId },
+        include: {
+          detalles: {
+            include: {
+              producto: {
+                select: {
+                  nombre: true,
+                  tipo: true, // Necesario para validar ENERGICO/SINERGICO
+                  stock: true,
+                },
               },
-            },
-            variante: {
-              select: {
-                stockFisico: true,
-                activo: true, // Necesario para validar variantes activas
-                opciones: {
-                  include: {
-                    opcion: {
-                      select: {
-                        nombre: true,
+              variante: {
+                select: {
+                  stockFisico: true,
+                  activo: true, // Necesario para validar variantes activas
+                  opciones: {
+                    include: {
+                      opcion: {
+                        select: {
+                          nombre: true,
+                        },
                       },
                     },
                   },
@@ -74,18 +80,19 @@ export class PedidoPagoService {
               },
             },
           },
-        },
-        paquetePublicado: {
-          select: {
-            tipo: true,
-            estadoId: true, // Necesario para validar paquete activo
-            cant_productos: true,
-            cant_productos_reservados: true,
-            paqueteBaseId: true,
+          paquetePublicado: {
+            select: {
+              tipo: true,
+              estadoId: true, // Necesario para validar paquete activo
+              cant_productos: true,
+              cant_productos_reservados: true,
+              paqueteBaseId: true,
+            },
           },
         },
-      },
-    });
+      }),
+      verificarPerfilCompleto(usuarioId),
+    ]);
 
     if (!pedido) {
       throw new CustomError('Pedido no encontrado', 404);
@@ -93,6 +100,10 @@ export class PedidoPagoService {
 
     if (pedido.usuarioId !== usuarioId) {
       throw new CustomError('No autorizado', 403);
+    }
+
+    if (!perfilCompleto) {
+      lanzarErrorPerfilIncompleto();
     }
 
     if (pedido.estadoId !== ESTADO_PEDIDO.PENDIENTE) {
@@ -426,40 +437,43 @@ export class PedidoPagoService {
   }
 
   public async confirmarReservaEnergica(pedidoId: number, usuarioId: number) {
-    const pedido = await this.prisma.pedido.findUnique({
-      where: { id_pedido: pedidoId },
-      include: {
-        detalles: {
-          include: {
-            producto: {
-              select: {
-                id_producto: true,
-                nombre: true,
-                tipo: true,
-                stock: true,
+    const [pedido, perfilCompleto] = await Promise.all([
+      this.prisma.pedido.findUnique({
+        where: { id_pedido: pedidoId },
+        include: {
+          detalles: {
+            include: {
+              producto: {
+                select: {
+                  id_producto: true,
+                  nombre: true,
+                  tipo: true,
+                  stock: true,
+                },
               },
-            },
-            variante: {
-              select: {
-                id: true,
-                stockFisico: true,
-                activo: true,
+              variante: {
+                select: {
+                  id: true,
+                  stockFisico: true,
+                  activo: true,
+                },
               },
             },
           },
-        },
-        paquetePublicado: {
-          select: {
-            id_paquete_publicado: true,
-            tipo: true,
-            estadoId: true,
-            cant_productos: true,
-            cant_productos_reservados: true,
-            paqueteBaseId: true,
+          paquetePublicado: {
+            select: {
+              id_paquete_publicado: true,
+              tipo: true,
+              estadoId: true,
+              cant_productos: true,
+              cant_productos_reservados: true,
+              paqueteBaseId: true,
+            },
           },
         },
-      },
-    });
+      }),
+      verificarPerfilCompleto(usuarioId),
+    ]);
 
     if (!pedido) {
       throw new CustomError('Pedido no encontrado', 404);
@@ -467,6 +481,10 @@ export class PedidoPagoService {
 
     if (pedido.usuarioId !== usuarioId) {
       throw new CustomError('No autorizado', 403);
+    }
+
+    if (!perfilCompleto) {
+      lanzarErrorPerfilIncompleto();
     }
 
     if (pedido.estadoId !== ESTADO_PEDIDO.PENDIENTE) {
