@@ -3,6 +3,7 @@ import axios from 'axios';
 import streamifier from 'streamifier';
 import pLimit from 'p-limit';
 import { CustomError } from '../errors/custom.error.js';
+import { logger } from '../utils/logger.js';
 
 const MAX_DIMENSION = 1200;
 const WEBP_QUALITY = 80;
@@ -43,21 +44,24 @@ export class ImagenService {
           },
           (error, result) => {
             if (error) {
-              console.error(
-                `[uploadToCloudinary] Error subiendo a Cloudinary (${Date.now() - start}ms):`,
-                error
-              );
+              logger.error('imagen.cloudinary_error', {
+                folder,
+                duracionMs: Date.now() - start,
+                error,
+              });
               return reject(error);
             }
             if (!result?.secure_url) {
-              console.error(
-                `[uploadToCloudinary] Cloudinary no devolvió URL segura (${Date.now() - start}ms)`
-              );
+              logger.error('imagen.cloudinary_sin_url', {
+                folder,
+                duracionMs: Date.now() - start,
+              });
               return reject(new Error('No se obtuvo URL segura de Cloudinary'));
             }
-            console.log(
-              `[uploadToCloudinary] Subida a Cloudinary completada en ${Date.now() - start}ms. URL: ${result.secure_url}`
-            );
+            logger.info('imagen.cloudinary_subida', {
+              folder,
+              duracionMs: Date.now() - start,
+            });
             resolve(result.secure_url);
           }
         );

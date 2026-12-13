@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PlantillaService } from '../services/plantilla.service.js';
 import { PlantillaDTO } from '../dtos/plantilla/plantilla.dto.js';
 import { CustomError } from '../errors/custom.error.js';
+import { logger } from '../utils/logger.js';
 
 export class PlantillaController {
 
@@ -13,7 +14,7 @@ export class PlantillaController {
             const plantillas = await this.plantillaService.obtenerPlantillas();
             res.status(200).json(plantillas);
         } catch (error) {
-            console.error('Error obteniendo plantillas:', error);
+            logger.error('plantilla.listar_error', { error });
             res.status(500).send(new CustomError('Error al traer las plantillas', 500));
         }
     }
@@ -26,7 +27,7 @@ export class PlantillaController {
             const nuevaPlantilla = await this.plantillaService.crearPlantilla(dto);
             res.status(201).json(nuevaPlantilla);
         } catch (error) {
-            console.error('Error creando plantilla:', error);
+            logger.error('plantilla.crear_error', { error });
             
             if (error instanceof Error) {
                 // Manejar errores de duplicados (más específico)
@@ -61,7 +62,7 @@ export class PlantillaController {
             const productoActualizado = await this.plantillaService.asignarPlantillaAProducto(plantillaId, productoId);
             res.status(200).json(productoActualizado);
         } catch (error) {
-            console.error('Error asignando plantilla a producto:', error);
+            logger.error('plantilla.asignar_error', { error });
             
             if (error instanceof Error) {
                 // Manejar errores de foreign key o registros no encontrados
@@ -98,7 +99,7 @@ export class PlantillaController {
 
             res.status(200).json(plantillaActualizada);
         } catch (error) {
-            console.error('Error actualizando plantilla:', error);
+            logger.error('plantilla.actualizar_error', { error });
             
             if (error instanceof Error) {
                 // Errores de duplicados (más específico primero)
@@ -133,7 +134,7 @@ export class PlantillaController {
             await this.plantillaService.eliminarPlantilla(id);
             res.status(204).send();
         } catch (error) {
-            console.error('Error eliminando plantilla:', error);
+            logger.error('plantilla.eliminar_error', { error });
             
             if (error instanceof Prisma.PrismaClientKnownRequestError) {
                 // P2025: El registro a eliminar no existe
@@ -171,7 +172,7 @@ export class PlantillaController {
             
             res.status(200).json(plantilla);
         } catch (error) {
-            console.error('Error obteniendo plantilla por ID:', error);
+            logger.error('plantilla.obtener_error', { error });
             res.status(500).send(new CustomError('Error al traer la plantilla', 500));
         }
     }

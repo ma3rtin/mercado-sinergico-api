@@ -5,6 +5,12 @@ import { despachadorEventosApp, DespachadorEventos } from '../events/despachador
 
 import { ESTADO_PEDIDO } from '../constants/estado-pedido.js';
 import { ESTADO_PAQUETE } from '../constants/estado-paquete.js';
+import {
+  construirPaymentTraceId,
+  enriquecerContextoLog,
+  logger,
+} from '../utils/logger.js';
+import { alertaService } from './alerta.service.js';
 
 export class PedidoPagoService {
   private prisma = prisma;
@@ -164,20 +170,46 @@ export class PedidoPagoService {
       }
     }
 
+    const paymentTraceId = construirPaymentTraceId(pedidoId);
+    enriquecerContextoLog({ pedidoId, paymentTraceId });
+    logger.info('pago.preferencia.iniciada', {
+      pedidoId,
+      paymentTraceId,
+      montoTotal: pedido.monto_total,
+    });
+
     const preference = await this.mercadoPagoService.crearPreferencia({
       pedidoId,
       titulo: `Pedido #${pedidoId}`,
       precioTotal: pedido.monto_total,
     });
 
+    logger.info('pago.preferencia.creada', {
+      pedidoId,
+      paymentTraceId,
+      preferenceId: preference?.preferenceId,
+    });
+
     return preference;
   }
 
   public async confirmarPago(paymentId: number) {
+    enriquecerContextoLog({ paymentId });
+    logger.info('pago.confirmacion.consultando_mp', { paymentId });
+
     const pago = await this.mercadoPagoService.obtenerPago(paymentId);
     const pedidoId = Number(pago.external_reference);
 
-    if (!Number.isInteger(pedidoId) || pedidoId <= 0) return;
+    if (!Number.isInteger(pedidoId) || pedidoId <= 0) {
+      logger.warn('pago.confirmacion.external_reference_invalido', {
+        paymentId,
+        mpStatus: pago.status,
+      });
+      return;
+    }
+
+    const paymentTraceId = construirPaymentTraceId(pedidoId);
+    enriquecerContextoLog({ pedidoId, paymentTraceId, paymentId });
 
     const pedido = await this.prisma.pedido.findUnique({
       where: { id_pedido: pedidoId },
@@ -206,10 +238,25 @@ export class PedidoPagoService {
       throw new CustomError('Pedido no encontrado', 404);
     }
 
+    logger.info('pago.confirmacion.iniciada', {
+      paymentId,
+      pedidoId,
+      paymentTraceId,
+      paqueteId: pedido.paquetePublicadoId,
+      mpStatus: pago.status,
+      estadoPedidoActual: pedido.estadoId,
+    });
+
     if (pago.status === 'approved') {
       // Guard de idempotencia: MP puede enviar el mismo webhook más de una vezs.
       // Si el pedido ya fue procesado (no está Pendiente), ignorar silenciosamente.
       if (pedido.estadoId !== ESTADO_PEDIDO.PENDIENTE) {
+        logger.info('pago.confirmacion.idempotente', {
+          paymentId,
+          pedidoId,
+          paymentTraceId,
+          estadoPedidoActual: pedido.estadoId,
+        });
         return { pedidoId, status: pago.status };
       }
 
@@ -405,6 +452,14 @@ export class PedidoPagoService {
       if (emitirEvento) {
         despachadorEventosApp.emit(DespachadorEventos.PAQUETE_COMPLETO, pedido.paquetePublicadoId);
       }
+
+      logger.info('pago.confirmacion.aprobado', {
+        paymentId,
+        pedidoId,
+        paymentTraceId,
+        paqueteId: pedido.paquetePublicadoId,
+        paqueteCompleto: emitirEvento,
+      });
     }
 
     if (
@@ -420,6 +475,13 @@ export class PedidoPagoService {
           data: { estadoId: ESTADO_PEDIDO.PENDIENTE },
         });
       }
+
+      logger.info('pago.confirmacion.no_aprobado', {
+        paymentId,
+        pedidoId,
+        paymentTraceId,
+        mpStatus: pago.status,
+      });
     }
 
     return { pedidoId, status: pago.status };
@@ -662,9 +724,19 @@ export class PedidoPagoService {
       }
     });
 
+    const paymentTraceId = construirPaymentTraceId(pedidoId);
+    enriquecerContextoLog({ pedidoId, paymentTraceId });
+
     if (emitirEvento) {
       despachadorEventosApp.emit(DespachadorEventos.PAQUETE_COMPLETO, pedido.paquetePublicadoId);
     }
+
+    logger.info('reserva.confirmada', {
+      pedidoId,
+      paymentTraceId,
+      paqueteId: pedido.paquetePublicadoId,
+      paqueteCompleto: emitirEvento,
+    });
 
     return {
       ok: true,
@@ -730,14 +802,33 @@ export class PedidoPagoService {
       const erroresReembolso: Array<{ pedidoId: number; motivo: string }> = [];
 
       for (const pedido of pedidosConPago) {
+        const paymentTraceId = construirPaymentTraceId(pedido.id_pedido);
+
         if (!pedido.paymentId) {
           const motivo = 'Pedido pagado sin paymentId asociado';
-          console.error(`Error reembolsando pedido ${pedido.id_pedido}: ${motivo}`);
+          logger.error('pago.reembolso.fallido', {
+            paqueteId,
+            pedidoId: pedido.id_pedido,
+            paymentTraceId,
+            motivo,
+          });
+          await alertaService.alertarReembolsoFallido({
+            pedidoId: pedido.id_pedido,
+            paymentId: null,
+            paqueteId,
+            motivo,
+          });
           erroresReembolso.push({ pedidoId: pedido.id_pedido, motivo });
           continue;
         }
 
         try {
+          logger.info('pago.reembolso.iniciado', {
+            paqueteId,
+            pedidoId: pedido.id_pedido,
+            paymentId: pedido.paymentId,
+            paymentTraceId,
+          });
           const refundResult = await this.mercadoPagoService.reembolsarPago(Number(pedido.paymentId));
           const refundStatus =
             refundResult && typeof refundResult === 'object' && 'status' in refundResult
@@ -748,12 +839,32 @@ export class PedidoPagoService {
             throw new Error(`Mercado Pago devolvió estado de reembolso "${refundStatus}"`);
           }
 
+          logger.info('pago.reembolso.completado', {
+            paqueteId,
+            pedidoId: pedido.id_pedido,
+            paymentId: pedido.paymentId,
+            paymentTraceId,
+            refundStatus: refundStatus || 'approved',
+          });
           pedidosReembolsados.push(pedido);
         } catch (error) {
-          console.error(`Error reembolsando pago ${pedido.paymentId} del pedido ${pedido.id_pedido}:`, error);
+          const motivo = error instanceof Error ? error.message : 'Error desconocido en Mercado Pago';
+          logger.error('pago.reembolso.fallido', {
+            paqueteId,
+            pedidoId: pedido.id_pedido,
+            paymentId: pedido.paymentId,
+            paymentTraceId,
+            error,
+          });
+          await alertaService.alertarReembolsoFallido({
+            pedidoId: pedido.id_pedido,
+            paymentId: pedido.paymentId,
+            paqueteId,
+            motivo,
+          });
           erroresReembolso.push({
             pedidoId: pedido.id_pedido,
-            motivo: error instanceof Error ? error.message : 'Error desconocido en Mercado Pago',
+            motivo,
           });
         }
       }
@@ -955,6 +1066,12 @@ export class PedidoPagoService {
         });
       });
 
+      logger.info('reserva.cancelada', {
+        pedidoId,
+        paymentTraceId: construirPaymentTraceId(pedidoId),
+        paqueteId: pedido.paquetePublicadoId,
+      });
+
       return { message: 'Reserva cancelada correctamente y stock liberado', pedidoId };
     }
 
@@ -967,7 +1084,16 @@ export class PedidoPagoService {
       throw new CustomError('El pedido no tiene un pago de Mercado Pago asociado para reembolsar', 400);
     }
 
+    const paymentTraceId = construirPaymentTraceId(pedidoId);
+    enriquecerContextoLog({ pedidoId, paymentTraceId, paymentId: pedido.paymentId });
+
     try {
+      logger.info('pago.reembolso.iniciado', {
+        pedidoId,
+        paymentId: pedido.paymentId,
+        paymentTraceId,
+        paqueteId: pedido.paquetePublicadoId,
+      });
       const refundResult = await this.mercadoPagoService.reembolsarPago(Number(pedido.paymentId));
       const refundStatus =
         refundResult && typeof refundResult === 'object' && 'status' in refundResult
@@ -977,8 +1103,29 @@ export class PedidoPagoService {
       if (refundStatus === 'rejected' || refundStatus === 'cancelled') {
         throw new Error(`Mercado Pago devolvió estado de reembolso "${refundStatus}"`);
       }
+
+      logger.info('pago.reembolso.completado', {
+        pedidoId,
+        paymentId: pedido.paymentId,
+        paymentTraceId,
+        paqueteId: pedido.paquetePublicadoId,
+        refundStatus: refundStatus || 'approved',
+      });
     } catch (error) {
-      console.error(`Error al reembolsar pago ${pedido.paymentId}:`, error);
+      const motivo = error instanceof Error ? error.message : 'Error desconocido en Mercado Pago';
+      logger.error('pago.reembolso.fallido', {
+        pedidoId,
+        paymentId: pedido.paymentId,
+        paymentTraceId,
+        paqueteId: pedido.paquetePublicadoId,
+        error,
+      });
+      await alertaService.alertarReembolsoFallido({
+        pedidoId,
+        paymentId: pedido.paymentId,
+        paqueteId: pedido.paquetePublicadoId,
+        motivo,
+      });
       throw new CustomError('Error al procesar el reembolso con Mercado Pago', 502);
     }
 

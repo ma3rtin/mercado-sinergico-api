@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { logger } from '../utils/logger.js';
 
 const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
 
@@ -49,7 +50,7 @@ if (!prismaInstance) {
       prismaInstance = new PrismaClient({});
     }
   } catch (ex) {
-    console.error('Error instantiating PrismaMariaDb adapter:', ex);
+    logger.error('prisma.adapter_error', { error: ex });
     prismaInstance = new PrismaClient({});
   }
 }

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { auth } from '../auth/firebase-admin.js';
 import { CustomError } from '../errors/custom.error.js';
+import { logger } from '../utils/logger.js';
 
 export interface FirebaseUser {
   uid: string;
@@ -45,7 +46,7 @@ export const firebaseAuthMiddleware = async (
     
     next();
   } catch (error) {
-    console.error('Error en autenticación Firebase:', error);
+    logger.warn('auth.firebase_error', { error });
     
     if (error instanceof CustomError) {
       return res.status(error.status).json({ message: error.message });

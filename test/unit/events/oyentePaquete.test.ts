@@ -84,10 +84,10 @@ describe("oyentePaquete — manejarPaqueteCompleto (3 compradores, BCC y fallos)
     await manejarPaqueteCompleto(77);
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(
-      expect.stringContaining("201, 202, 203")
+      expect.stringContaining("[201,202,203]")
     );
     expect(consoleLogSpy).not.toHaveBeenCalledWith(
-      expect.stringContaining('Mail "paquete completo" enviado')
+      expect.stringContaining("evento.paquete_completo.email_enviado")
     );
     consoleLogSpy.mockRestore();
     consoleErrorSpy.mockRestore();

@@ -1,6 +1,7 @@
 import { despachadorEventosApp, DespachadorEventos } from '../despachadorEventos.js';
 import { prisma } from '../../prisma/client.js';
 import { EmailService } from '../../services/email.service.js';
+import { logger } from '../../utils/logger.js';
 
 const emailService = new EmailService();
 
@@ -12,14 +13,14 @@ import { ESTADO_PAQUETE } from '../../constants/estado-paquete.js';
 // Acción: cambiar estado a Completo, notificar compradores y admins.
 export async function manejarPaqueteCompleto(paqueteId: number): Promise<void> {
     try {
-        console.log(`[Evento] PAQUETE_COMPLETO → paquete ID: ${paqueteId}`);
+        logger.info('evento.paquete_completo.inicio', { paqueteId });
 
         const paquete = await prisma.paquetePublicado.findUnique({
             where: { id_paquete_publicado: paqueteId },
             include: { paqueteBase: true },
         });
         if (!paquete) {
-            console.error(`[Evento] Paquete ${paqueteId} no encontrado.`);
+            logger.error('evento.paquete_completo.no_encontrado', { paqueteId });
             return;
         }
 
@@ -58,12 +59,16 @@ export async function manejarPaqueteCompleto(paqueteId: number): Promise<void> {
                 ...(pedidoIds.length > 0 ? { pedidoIds } : {}),
             });
             if (enviado) {
-                console.log(`[Evento] Mail "paquete completo" enviado a ${correosCompradores.length} comprador/es.`);
+                logger.info('evento.paquete_completo.email_enviado', {
+                    paqueteId,
+                    cantidadCompradores: correosCompradores.length,
+                    pedidoIds,
+                });
             } else {
-                console.error(
-                    `[Evento] Fallo al enviar mail "paquete completo" para paquete ${paqueteId}` +
-                        (pedidoIds.length > 0 ? ` (pedidoIds: ${pedidoIds.join(', ')})` : '')
-                );
+                logger.error('evento.paquete_completo.email_fallido', {
+                    paqueteId,
+                    pedidoIds,
+                });
             }
         }
 
@@ -78,13 +83,16 @@ export async function manejarPaqueteCompleto(paqueteId: number): Promise<void> {
                 context: { nombrePaquete: paquete.paqueteBase.nombre, paqueteId },
             });
             if (enviadoAdmin) {
-                console.log(`[Evento] Alerta admin enviada a ${correosAdmins.length} administrador/es.`);
+                logger.info('evento.paquete_completo.alerta_admin_enviada', {
+                    paqueteId,
+                    cantidadAdmins: correosAdmins.length,
+                });
             } else {
-                console.error(`[Evento] Fallo al enviar alerta admin "paquete completo" para paquete ${paqueteId}`);
+                logger.error('evento.paquete_completo.alerta_admin_fallida', { paqueteId });
             }
         }
     } catch (error) {
-        console.error('[Evento Error] PAQUETE_COMPLETO:', error);
+        logger.error('evento.paquete_completo.error', { paqueteId, error });
     }
 }
 
@@ -95,15 +103,16 @@ despachadorEventosApp.on(DespachadorEventos.PAQUETE_COMPLETO, manejarPaqueteComp
 // Acción: solo logging (los pedidos ya se actualizaron en el servicio).
 despachadorEventosApp.on(DespachadorEventos.PAQUETE_ENTREGADO, async (paqueteId: number) => {
     try {
-        console.log(`[Evento] PAQUETE_ENTREGADO → paquete ID: ${paqueteId}`);
-
         const pedidosRecibidos = await prisma.pedido.findMany({
             where: { paquetePublicadoId: paqueteId, estadoId: ESTADO_PEDIDO.RECIBIDO },
-            include: { usuario: true },
+            select: { id_pedido: true },
         });
-        console.log(`[Evento] ${pedidosRecibidos.length} pedidos marcados como Recibido.`);
+        logger.info('evento.paquete_entregado', {
+            paqueteId,
+            pedidosRecibidos: pedidosRecibidos.length,
+        });
     } catch (error) {
-        console.error('[Evento Error] PAQUETE_ENTREGADO:', error);
+        logger.error('evento.paquete_entregado.error', { paqueteId, error });
     }
 });
 
@@ -111,12 +120,15 @@ despachadorEventosApp.on(DespachadorEventos.PAQUETE_ENTREGADO, async (paqueteId:
 // Triggered by: admin cancela o cron de fecha_fin.
 // Acción: solo logging (reembolsos y notificaciones se hacen en cancelarYReembolsar).
 despachadorEventosApp.on(DespachadorEventos.PAQUETE_CANCELADO, async (paqueteId: number) => {
-    console.log(`[Evento] PAQUETE_CANCELADO → paquete ID: ${paqueteId}`);
+    logger.info('evento.paquete_cancelado', { paqueteId });
 });
 
 // ─── PEDIDOS_EN_CAMINO ────────────────────────────────────────────────────────
 // Triggered by: admin marca pedidos en camino.
 // Acción: solo logging (emails se envían en marcarPedidosEnCamino).
 despachadorEventosApp.on(DespachadorEventos.PEDIDOS_EN_CAMINO, async (payload: { paqueteId: number; pedidoIds: number[] }) => {
-    console.log(`[Evento] PEDIDOS_EN_CAMINO → paquete ID: ${payload.paqueteId}, pedidos: ${payload.pedidoIds.join(', ')}`);
+    logger.info('evento.pedidos_en_camino', {
+        paqueteId: payload.paqueteId,
+        pedidoIds: payload.pedidoIds,
+    });
 });
