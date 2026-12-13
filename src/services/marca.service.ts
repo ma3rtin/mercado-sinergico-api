@@ -19,9 +19,17 @@ export class MarcaService {
       throw new CustomError('El nombre de la marca es obligatorio', 400);
     }
 
+    const nombreLimpio = nombre.trim();
+    const existente = await this.client.marca.findFirst({
+      where: { nombre: { equals: nombreLimpio, mode: 'insensitive' } },
+    });
+    if (existente) {
+      throw new CustomError('Ya existe una marca con ese nombre', 400);
+    }
+
     try {
       return await this.client.marca.create({
-        data: { nombre: nombre.trim() },
+        data: { nombre: nombreLimpio },
       });
     } catch (error: unknown) {
       const err = error as { code?: string };
@@ -41,10 +49,21 @@ export class MarcaService {
       throw new CustomError('El nombre de la marca es obligatorio', 400);
     }
 
+    const nombreLimpio = nombre.trim();
+    const duplicada = await this.client.marca.findFirst({
+      where: {
+        nombre: { equals: nombreLimpio, mode: 'insensitive' },
+        NOT: { id_marca: id },
+      },
+    });
+    if (duplicada) {
+      throw new CustomError('Ya existe una marca con ese nombre', 400);
+    }
+
     try {
       return await this.client.marca.update({
         where: { id_marca: id },
-        data: { nombre: nombre.trim() },
+        data: { nombre: nombreLimpio },
       });
     } catch (error: unknown) {
       const err = error as { code?: string };

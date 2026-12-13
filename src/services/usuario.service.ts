@@ -75,8 +75,13 @@ export class UsuarioService {
     }
   }
 
+  private normalizarEmail(email: string): string {
+    return email.trim().toLowerCase();
+  }
+
   public async registrar(usuario: UsuarioDTO): Promise<Usuario> {
-    const { email, contraseña, nombre, telefono, fecha_nac } = usuario;
+    const { contraseña, nombre, telefono, fecha_nac } = usuario;
+    const email = this.normalizarEmail(usuario.email);
 
     const usuarioExistente = await this.buscarPorEmail(email);
     if (usuarioExistente) {
@@ -181,7 +186,7 @@ export class UsuarioService {
     email: string
   ): Promise<(Usuario & { rol: { nombre: string } }) | null> {
     return await this.prismaClient.usuario.findUnique({
-      where: { email },
+      where: { email: this.normalizarEmail(email) },
       include: { rol: { select: { nombre: true } } },
     });
   }
@@ -373,7 +378,7 @@ export class UsuarioService {
 
   public async reenviarVerificacionEmail(email: string): Promise<void> {
     const usuario = await this.prismaClient.usuario.findUnique({
-      where: { email },
+      where: { email: this.normalizarEmail(email) },
       select: { id: true, email: true, nombre: true, emailVerificadoEn: true },
     });
 
@@ -405,7 +410,9 @@ export class UsuarioService {
       );
     }
 
-    let usuario = await this.buscarPorEmail(email);
+    const emailNormalizado = this.normalizarEmail(email);
+
+    let usuario = await this.buscarPorEmail(emailNormalizado);
 
     if (!usuario) {
       // Subir imagen de Firebase o generar avatar por defecto
@@ -427,7 +434,7 @@ export class UsuarioService {
 
       usuario = await this.prismaClient.usuario.create({
         data: {
-          email,
+          email: emailNormalizado,
           nombre: name || 'Usuario Firebase',
           contraseña: '', // No se usa para Firebase
           telefono: '',

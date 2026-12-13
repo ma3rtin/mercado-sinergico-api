@@ -505,5 +505,17 @@ describe("UsuarioService", () => {
         }),
       }));
     });
+
+    it("debería normalizar el email a minúsculas y sin espacios al buscar y registrar (compatibilidad PostgreSQL)", async () => {
+      mocks.mockUsuarioFindUnique.mockResolvedValueOnce(null);
+
+      await service.buscarPorEmail("  Juan.Perez@Example.COM ");
+
+      expect(mocks.mockUsuarioFindUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { email: "juan.perez@example.com" },
+        })
+      );
+    });
   });
 });

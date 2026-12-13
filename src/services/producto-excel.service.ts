@@ -59,33 +59,36 @@ export class ProductoExcelService {
                         continue;
                     }
 
-                    // Buscar o crear la marca
+                    // Buscar o crear la marca (case-insensitive en PostgreSQL)
+                    const marcaNombre = row.marca.toString().trim();
                     let marca = await prisma.marca.findFirst({
-                        where: { nombre: row.marca },
+                        where: { nombre: { equals: marcaNombre, mode: 'insensitive' } },
                     });
 
                     if (!marca) {
                         marca = await prisma.marca.create({
-                            data: { nombre: row.marca },
+                            data: { nombre: marcaNombre },
                         });
                     }
 
-                    // Buscar o crear la categoría
+                    // Buscar o crear la categoría (case-insensitive en PostgreSQL)
+                    const categoriaNombre = row.categoria.toString().trim();
                     let categoria = await prisma.categoria.findFirst({
-                        where: { nombre: row.categoria },
+                        where: { nombre: { equals: categoriaNombre, mode: 'insensitive' } },
                     });
 
                     if (!categoria) {
                         categoria = await prisma.categoria.create({
-                            data: { nombre: row.categoria },
+                            data: { nombre: categoriaNombre },
                         });
                     }
 
                     // Buscar plantilla si se especifica
                     let plantillaId: number | null = null;
                     if (row.plantilla) {
+                        const plantillaNombre = row.plantilla.toString().trim();
                         const plantilla = await prisma.plantilla.findFirst({
-                            where: { nombre: row.plantilla },
+                            where: { nombre: { equals: plantillaNombre, mode: 'insensitive' } },
                         });
                         plantillaId = plantilla?.id || null;
                     }
@@ -163,9 +166,10 @@ export class ProductoExcelService {
                             continue;
                         }
                     } else if (row.sku) {
-                        // Buscar por SKU
-                        const varianteExistente = await prisma.productoVariante.findUnique({
-                            where: { sku: row.sku },
+                        // Buscar por SKU (case-insensitive en PostgreSQL)
+                        const skuLimpio = row.sku.toString().trim();
+                        const varianteExistente = await prisma.productoVariante.findFirst({
+                            where: { sku: { equals: skuLimpio, mode: 'insensitive' } },
                             include: { producto: true },
                         });
 
@@ -178,7 +182,7 @@ export class ProductoExcelService {
 
                             // Actualizar también la variante
                             await prisma.productoVariante.update({
-                                where: { sku: row.sku },
+                                where: { id: varianteExistente.id },
                                 data: {
                                     // Validar stockFisico no negativo
                                     stockFisico: (() => {
