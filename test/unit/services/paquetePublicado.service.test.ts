@@ -978,7 +978,18 @@ describe("PaquetePublicadoService", () => {
           id_pedido: 1,
           estadoId: ESTADO_PEDIDO.PAGADO,
           estado: { nombre: "Pagado" },
-          usuario: { nombre: "Ana Pagado", telefono: "111", email: "ana@test.com", direccion: null },
+          usuario: {
+            nombre: "Ana Pagado",
+            telefono: "1155551111",
+            email: "ana@test.com",
+            direccion: {
+              calle: "Av. Santa Fe",
+              numero: 1234,
+              piso: null,
+              departamento: null,
+              localidad: { nombre: "Palermo" },
+            },
+          },
           detalles: [{ productoId: 10, cantidad: 2, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
         },
         {
@@ -1041,6 +1052,10 @@ describe("PaquetePublicadoService", () => {
       expect(compradores).not.toContain("Pedro Cancelado");
       expect(compradores).not.toContain("Sofi Pendiente");
       expect(compradores).not.toContain("Luis Reembolso");
+
+      const filaPagado = rows.find((r) => r[1] === "Ana Pagado");
+      expect(filaPagado?.[4]).toBe("Av. Santa Fe 1234, Palermo");
+      expect(filaPagado?.[4]).not.toBe("N/A");
 
       const filaReservado = rows.find((r) => r[1] === "Juan Reservado");
       expect(filaReservado?.[9]).toBe("Reservado");

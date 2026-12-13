@@ -1,25 +1,39 @@
 import { PedidoPagoService } from "../../../src/services/pedidoPago.service";
 import { ESTADO_PAQUETE } from "../../../src/constants/estado-paquete";
 import { ESTADO_PEDIDO } from "../../../src/constants/estado-pedido";
+import { CODIGO_PERFIL_INCOMPLETO } from "../../../src/utils/perfilCompleto";
 
 jest.mock("../../../src/prisma/client", () => {
+  const mockUsuarioFindUnique = jest.fn();
   const mockTransaction = jest.fn();
   const mockPedidoFindUnique = jest.fn();
   const mockPaqueteBaseProductoFindMany = jest.fn();
 
   return {
     prisma: {
+      usuario: { findUnique: mockUsuarioFindUnique },
       $transaction: mockTransaction,
       pedido: { findUnique: mockPedidoFindUnique },
       paqueteBaseProducto: { findMany: mockPaqueteBaseProductoFindMany },
     },
     __mocks: {
+      mockUsuarioFindUnique,
       mockTransaction,
       mockPedidoFindUnique,
       mockPaqueteBaseProductoFindMany,
     },
   };
 });
+
+const PERFIL_COMPLETO_MOCK = {
+  telefono: "1155551234",
+  fecha_nac: new Date("1995-05-10"),
+  direccion: {
+    localidadId: 1,
+    calle: "Av. Siempre Viva",
+    numero: 742,
+  },
+};
 
 jest.mock("../../../src/events/despachadorEventos", () => ({
   despachadorEventosApp: { emit: jest.fn() },
@@ -38,6 +52,7 @@ describe("PedidoPagoService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mocks = require("../../../src/prisma/client").__mocks;
+    mocks.mockUsuarioFindUnique.mockResolvedValue(PERFIL_COMPLETO_MOCK);
     mocks.mockPaqueteBaseProductoFindMany.mockResolvedValue([]);
     mercadoPagoService = {
       crearPreferencia: jest.fn(),
@@ -889,6 +904,87 @@ describe("PedidoPagoService", () => {
       expect(resultado).toEqual({ pedidoId: 1, status: "rejected" });
       expect(mockPedidoUpdate).not.toHaveBeenCalled();
       expect(mockPedidoUpdateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("validación de perfil completo en iniciarPago y confirmarReservaEnergica", () => {
+    const pedidoSinergicoPendiente = {
+      id_pedido: 1,
+      usuarioId: 10,
+      estadoId: ESTADO_PEDIDO.PENDIENTE,
+      monto_total: 300,
+      detalles: [
+        {
+          cantidad: 1,
+          productoId: 2,
+          producto: { nombre: "Prod", tipo: "SINERGICO", stock: null },
+          varianteId: null,
+          variante: null,
+        },
+      ],
+      paquetePublicado: {
+        tipo: "SINERGICO",
+        estadoId: ESTADO_PAQUETE.ACTIVO,
+        cant_productos: null,
+        cant_productos_reservados: 0,
+        paqueteBaseId: 123,
+      },
+    };
+
+    const pedidoEnergicoPendiente = {
+      id_pedido: 2,
+      usuarioId: 10,
+      paquetePublicadoId: 50,
+      estadoId: ESTADO_PEDIDO.PENDIENTE,
+      detalles: [
+        {
+          cantidad: 1,
+          productoId: 3,
+          producto: { id_producto: 3, nombre: "Energ", tipo: "ENERGICO", stock: 10 },
+          varianteId: null,
+          variante: null,
+        },
+      ],
+      paquetePublicado: {
+        id_paquete_publicado: 50,
+        tipo: "ENERGICO",
+        estadoId: ESTADO_PAQUETE.ACTIVO,
+        cant_productos: null,
+        cant_productos_reservados: 0,
+        paqueteBaseId: 124,
+      },
+    };
+
+    it.each([
+      ["sin dirección", { ...PERFIL_COMPLETO_MOCK, direccion: null }],
+      ["sin teléfono válido", { ...PERFIL_COMPLETO_MOCK, telefono: "" }],
+      ["sin fecha de nacimiento", { ...PERFIL_COMPLETO_MOCK, fecha_nac: null }],
+    ])("iniciarPago rechaza con 422 PERFIL_INCOMPLETO cuando el usuario está %s", async (_caso, perfil) => {
+      mocks.mockPedidoFindUnique.mockResolvedValue(pedidoSinergicoPendiente);
+      mocks.mockUsuarioFindUnique.mockResolvedValue(perfil);
+
+      await expect(service.iniciarPago(1, 10)).rejects.toMatchObject({
+        status: 422,
+        code: CODIGO_PERFIL_INCOMPLETO,
+      });
+
+      expect(mercadoPagoService.crearPreferencia).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["sin dirección", { ...PERFIL_COMPLETO_MOCK, direccion: null }],
+      ["sin teléfono válido", { ...PERFIL_COMPLETO_MOCK, telefono: "1234" }],
+      ["sin fecha de nacimiento", { ...PERFIL_COMPLETO_MOCK, fecha_nac: null }],
+    ])("confirmarReservaEnergica rechaza con 422 PERFIL_INCOMPLETO cuando el usuario está %s", async (_caso, perfil) => {
+      mocks.mockPedidoFindUnique.mockResolvedValue(pedidoEnergicoPendiente);
+      mocks.mockUsuarioFindUnique.mockResolvedValue(perfil);
+
+      await expect(service.confirmarReservaEnergica(2, 10)).rejects.toMatchObject({
+        status: 422,
+        code: CODIGO_PERFIL_INCOMPLETO,
+      });
+
+      expect(mocks.mockTransaction).not.toHaveBeenCalled();
     });
   });
 });
