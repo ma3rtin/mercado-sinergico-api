@@ -54,7 +54,7 @@ jobs:
       - name: Verify PostgreSQL migrations, drift and idempotent seed
         run: |
           npx prisma migrate deploy
-          npx prisma migrate diff --from-url "$DIRECT_URL" --to-schema prisma/schema.prisma --exit-code
+          npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
           npx prisma db seed
           npx prisma db seed
 
