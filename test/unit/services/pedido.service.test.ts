@@ -1,8 +1,10 @@
 import { PedidoService } from "../../../src/services/pedido.service";
 import { ESTADO_PAQUETE } from "../../../src/constants/estado-paquete";
 import { ESTADO_PEDIDO } from "../../../src/constants/estado-pedido";
+import { CODIGO_PERFIL_INCOMPLETO } from "../../../src/utils/perfilCompleto";
 
 jest.mock("../../../src/prisma/client", () => {
+  const mockUsuarioFindUnique = jest.fn();
   const mockPaquetePublicadoFindUnique = jest.fn();
   const mockPedidoFindFirst = jest.fn();
   const mockPedidoFindMany = jest.fn();
@@ -16,6 +18,7 @@ jest.mock("../../../src/prisma/client", () => {
 
   return {
     prisma: {
+      usuario: { findUnique: mockUsuarioFindUnique },
       paquetePublicado: { findUnique: mockPaquetePublicadoFindUnique },
       pedido: {
         findFirst: mockPedidoFindFirst,
@@ -32,6 +35,7 @@ jest.mock("../../../src/prisma/client", () => {
       },
     },
     __mocks: {
+      mockUsuarioFindUnique,
       mockPaquetePublicadoFindUnique,
       mockPedidoFindFirst,
       mockPedidoFindMany,
@@ -46,6 +50,16 @@ jest.mock("../../../src/prisma/client", () => {
   };
 });
 
+const PERFIL_COMPLETO_MOCK = {
+  telefono: "1155551234",
+  fecha_nac: new Date("1995-05-10"),
+  direccion: {
+    localidadId: 1,
+    calle: "Av. Siempre Viva",
+    numero: 742,
+  },
+};
+
 describe("PedidoService", () => {
   let service: PedidoService;
   let mocks: Record<string, jest.Mock>;
@@ -54,6 +68,7 @@ describe("PedidoService", () => {
     service = new PedidoService();
     jest.clearAllMocks();
     mocks = require("../../../src/prisma/client").__mocks;
+    mocks.mockUsuarioFindUnique.mockResolvedValue(PERFIL_COMPLETO_MOCK);
   });
 
   it("usa el producto solicitado del dto aunque el paquete tenga multiples productos", async () => {
@@ -286,6 +301,26 @@ describe("PedidoService", () => {
       expect(mocks.mockPedidoFindFirst).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id_pedido: 999, usuarioId: 1 } })
       );
+    });
+  });
+
+  describe("validación de perfil completo en crearPedido", () => {
+    it.each([
+      ["sin dirección", { ...PERFIL_COMPLETO_MOCK, direccion: null }],
+      ["sin teléfono válido", { ...PERFIL_COMPLETO_MOCK, telefono: "123" }],
+      ["sin fecha de nacimiento", { ...PERFIL_COMPLETO_MOCK, fecha_nac: null }],
+    ])("rechaza crearPedido con 422 PERFIL_INCOMPLETO cuando el usuario está %s", async (_caso, perfil) => {
+      mocks.mockUsuarioFindUnique.mockResolvedValue(perfil);
+
+      await expect(
+        service.crearPedido(10, 20, { productoId: 2, cantidad: 1 })
+      ).rejects.toMatchObject({
+        status: 422,
+        code: CODIGO_PERFIL_INCOMPLETO,
+      });
+
+      expect(mocks.mockPaquetePublicadoFindUnique).not.toHaveBeenCalled();
+      expect(mocks.mockPedidoCreate).not.toHaveBeenCalled();
     });
   });
 });
