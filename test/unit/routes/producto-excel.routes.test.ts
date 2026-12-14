@@ -98,6 +98,9 @@ describe('Rutas Excel de Productos - Protección con Auth y Rol Admin', () => {
       });
       prismaMocks.mockUsuarioFindUnique.mockResolvedValue({
         emailVerificadoEn: new Date(),
+        tokenVersion: 0,
+        email: 'user@test.com',
+        rol: { nombre: 'Usuario' },
       });
     });
 
@@ -141,6 +144,9 @@ describe('Rutas Excel de Productos - Protección con Auth y Rol Admin', () => {
       });
       prismaMocks.mockUsuarioFindUnique.mockResolvedValue({
         emailVerificadoEn: new Date(),
+        tokenVersion: 0,
+        email: 'admin@test.com',
+        rol: { nombre: 'Administrador' },
       });
     });
 

@@ -119,6 +119,7 @@ model Usuario {
   localidadId Int?
   localidad   Localidad? @relation(fields: [localidadId], references: [id_localidad])
   emailVerificadoEn DateTime?
+  tokenVersion      Int        @default(0)
 
   pedidos                    Pedido[]
   tokensVerificacionEmail    TokenVerificacionEmail[]
