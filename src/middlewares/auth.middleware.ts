@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { DatosEncriptados, decodificarToken } from '../auth/jwt.js';
 import { prisma } from '../prisma/client.js';
+import { logger } from '../utils/logger.js';
 
 declare global {
   namespace Express {
@@ -17,7 +18,6 @@ export async function authMiddleware(
 ) {
   try {
     const authHeader = req.headers.authorization;
-    //console.log('🔎 Header recibido:', authHeader);
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       res.status(401).json({ message: 'Token no proporcionado' });
@@ -25,9 +25,7 @@ export async function authMiddleware(
     }
 
     const token = authHeader.split(' ')[1];
-    //console.log('🧩 Token a verificar:', token);
     const user = await decodificarToken(token);
-    //console.log('✅ Token decodificado:', user);
 
     const usuarioActual = await prisma.usuario.findUnique({
       where: { id: user.id },
@@ -46,8 +44,7 @@ export async function authMiddleware(
 
     next();
   } catch (error: unknown) {
-    const err = error as Error;
-    console.error('❌ Error al verificar token:', err.message);
+    logger.warn('auth.token_invalido', { error });
 
     res.status(401).json({ message: 'Token inválido o expirado' });
     return;

@@ -19,6 +19,7 @@ import { ImagenService } from '../services/imagen.service.js';
 import { generarAvatar } from '../utils/avatar.js';
 import { EmailService } from './email.service.js';
 import { envs } from '../config/envs.js';
+import { logger } from '../utils/logger.js';
 
 export class UsuarioService {
   private prismaClient = prisma;
@@ -108,7 +109,11 @@ export class UsuarioService {
     try {
       await this.crearYEnviarTokenVerificacion(usuarioCreado);
     } catch (error) {
-      console.error('No se pudo enviar el email de activación al registrarse:', error);
+      logger.error('usuario.email_verificacion_fallido', {
+        usuarioId: usuarioCreado.id,
+        origen: 'registro',
+        error,
+      });
     }
 
     return usuarioCreado;
@@ -292,7 +297,11 @@ export class UsuarioService {
       try {
         await this.crearYEnviarTokenVerificacion(usuario);
       } catch (error) {
-        console.error('No se pudo enviar el email de activación tras cambiar el email:', error);
+        logger.error('usuario.email_verificacion_fallido', {
+          usuarioId: usuario.id,
+          origen: 'cambio_email',
+          error,
+        });
       }
     }
 

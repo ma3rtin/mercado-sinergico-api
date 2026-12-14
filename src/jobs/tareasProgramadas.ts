@@ -1,12 +1,15 @@
-import cron from 'node-cron';
+import cron, { ScheduledTask } from 'node-cron';
 import { prisma } from '../prisma/client.js';
 import { PaquetePublicadoService } from '../services/paquetePublicado.service.js';
 import { ESTADO_PAQUETE } from '../constants/estado-paquete.js';
 import { ESTADOS_PEDIDO_ACTIVOS } from '../constants/estado-pedido.js';
+import { logger } from '../utils/logger.js';
 
 export const ARGENTINA_TIMEZONE = 'America/Argentina/Buenos_Aires';
 
 const service = new PaquetePublicadoService();
+let tareaActiva: ScheduledTask | null = null;
+let ejecucionEnCurso: Promise<void> | null = null;
 
 /**
  * Inicializa todas las tareas programadas de la aplicación.
@@ -14,10 +17,18 @@ const service = new PaquetePublicadoService();
  */
 export function iniciarTareasProgramadas(): void {
   // Todos los días a las 00:05 hora Argentina revisa paquetes cuya fecha_fin venció
-  cron.schedule(
+  tareaActiva = cron.schedule(
     '5 0 * * *',
     async () => {
-      await procesarPaquetesVencidos();
+      const promesa = procesarPaquetesVencidos();
+      ejecucionEnCurso = promesa;
+      try {
+        await promesa;
+      } finally {
+        if (ejecucionEnCurso === promesa) {
+          ejecucionEnCurso = null;
+        }
+      }
     },
     {
       timezone: ARGENTINA_TIMEZONE,
@@ -25,7 +36,23 @@ export function iniciarTareasProgramadas(): void {
     }
   );
 
-  console.log(`[Cron] Tareas programadas iniciadas (${ARGENTINA_TIMEZONE}).`);
+  logger.info('cron.iniciado', { timezone: ARGENTINA_TIMEZONE });
+}
+
+/**
+ * Detiene la programación de nuevas corridas y espera a que termine
+ * cualquier corrida en curso antes de salir (apagado ordenado).
+ */
+export async function detenerTareasProgramadas(): Promise<void> {
+  if (tareaActiva) {
+    tareaActiva.stop();
+    tareaActiva = null;
+  }
+
+  if (ejecucionEnCurso) {
+    logger.info('cron.esperando_corrida_en_curso');
+    await ejecucionEnCurso;
+  }
 }
 
 /**
@@ -40,7 +67,7 @@ export function iniciarTareasProgramadas(): void {
 export async function procesarPaquetesVencidos(
   paqueteService: Pick<PaquetePublicadoService, 'marcarCompleto' | 'cancelarYReembolsar'> = service
 ): Promise<void> {
-  console.log('[Cron] Verificando paquetes con fecha_fin vencida...');
+  logger.info('cron.paquetes_vencidos.inicio');
   const ahora = new Date();
 
   try {
@@ -69,7 +96,7 @@ export async function procesarPaquetesVencidos(
       },
     });
 
-    console.log(`[Cron] ${paquetesVencidos.length} paquete/s vencido/s a procesar.`);
+    logger.info('cron.paquetes_vencidos.encontrados', { cantidad: paquetesVencidos.length });
 
     for (const paquete of paquetesVencidos) {
       const tienePedidosIncluidos = Array.isArray(paquete.pedidos);
@@ -102,20 +129,26 @@ export async function procesarPaquetesVencidos(
       if (debeCompletarse) {
         try {
           await paqueteService.marcarCompleto(paquete.id_paquete_publicado);
-          console.log(`[Cron] Paquete ${paquete.id_paquete_publicado} → Completo.`);
+          logger.info('cron.paquete_completado', { paqueteId: paquete.id_paquete_publicado });
         } catch (err) {
-          console.error(`[Cron] Error al marcar completo paquete ${paquete.id_paquete_publicado}:`, err);
+          logger.error('cron.paquete_completar_error', {
+            paqueteId: paquete.id_paquete_publicado,
+            error: err,
+          });
         }
       } else {
         try {
           await paqueteService.cancelarYReembolsar(paquete.id_paquete_publicado);
-          console.log(`[Cron] Paquete ${paquete.id_paquete_publicado} → Cancelado.`);
+          logger.info('cron.paquete_cancelado', { paqueteId: paquete.id_paquete_publicado });
         } catch (err) {
-          console.error(`[Cron] Error al cancelar paquete ${paquete.id_paquete_publicado}:`, err);
+          logger.error('cron.paquete_cancelar_error', {
+            paqueteId: paquete.id_paquete_publicado,
+            error: err,
+          });
         }
       }
     }
   } catch (err) {
-    console.error('[Cron] Error al consultar paquetes vencidos:', err);
+    logger.error('cron.paquetes_vencidos.error', { error: err });
   }
 }

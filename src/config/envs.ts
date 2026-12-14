@@ -26,6 +26,20 @@ export const envs = {
     .get('EMAIL_VERIFICATION_TTL_MINUTES')
     .default('1440')
     .asIntPositive(),
+  ALERT_WEBHOOK_URL: env.get('ALERT_WEBHOOK_URL').asString() ?? undefined,
+  ALERT_WEBHOOK_ERROR_THRESHOLD: env
+    .get('ALERT_WEBHOOK_ERROR_THRESHOLD')
+    .default('3')
+    .asIntPositive(),
+  ALERT_WEBHOOK_WINDOW_MS: env
+    .get('ALERT_WEBHOOK_WINDOW_MS')
+    .default('300000')
+    .asIntPositive(),
+  SHUTDOWN_TIMEOUT_MS: env
+    .get('SHUTDOWN_TIMEOUT_MS')
+    .default('25000')
+    .asIntPositive(),
+  GIT_SHA: env.get('GIT_SHA').asString() ?? undefined,
 };
 
 if (process.env['NODE_ENV'] === 'production' && !envs.MP_WEBHOOK_SECRET) {
