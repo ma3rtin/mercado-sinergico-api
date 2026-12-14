@@ -57,6 +57,7 @@ jobs:
           npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
           npx prisma db seed
           npx prisma db seed
+          npm run seed:demo
 
       - name: Run lint
         run: npm run lint
