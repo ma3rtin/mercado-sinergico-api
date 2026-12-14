@@ -252,14 +252,19 @@ export class UsuarioService {
       contraseñaHash = await cifrarContraseña(contraseña);
     }
 
+    const emailNormalizado = email ? this.normalizarEmail(email) : undefined;
+
     let emailCambiando = false;
-    if (email) {
+    if (emailNormalizado) {
       const usuarioActual = await this.prismaClient.usuario.findUnique({
         where: { id: userId },
         select: { email: true, contraseña: true },
       });
 
-      if (usuarioActual && email !== usuarioActual.email) {
+      if (
+        usuarioActual &&
+        emailNormalizado !== this.normalizarEmail(usuarioActual.email)
+      ) {
         if (!usuarioActual.contraseña) {
           throw new CustomError('Tu cuenta usa Google para iniciar sesión, no podés cambiar el email manualmente', 400);
         }
@@ -282,7 +287,7 @@ export class UsuarioService {
     const usuario = await this.prismaClient.usuario.update({
       where: { id: userId },
       data: {
-        email: email ?? undefined,
+        email: emailNormalizado ?? undefined,
         nombre: nombre ?? undefined,
         telefono: telefono ?? undefined,
         fecha_nac: fecha_nac ? new Date(fecha_nac) : undefined,
