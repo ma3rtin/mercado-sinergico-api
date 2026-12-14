@@ -93,6 +93,9 @@ function serializarError(error: Error, visitados: WeakSet<object>): Record<strin
     message: redactarTextoPII(error.message || ''),
   };
 
+  // La primera línea del stack repite el mensaje: se redacta igual que él.
+  if (error.stack) base.stack = redactarTextoPII(error.stack);
+
   const errRecord = error as unknown as Record<string, unknown>;
   if (typeof errRecord.status === 'number') base.status = errRecord.status;
   if (typeof errRecord.code === 'string' || typeof errRecord.code === 'number') {

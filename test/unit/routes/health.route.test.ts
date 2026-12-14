@@ -87,4 +87,25 @@ describe("GET /health", () => {
     });
     expect(verificarDb).not.toHaveBeenCalled();
   });
+
+  it("reutiliza la verificación de la base dentro de la ventana de cache y la renueva al vencer", async () => {
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const verificarDb = jest.fn().mockResolvedValue(undefined);
+
+    const app = express();
+    app.use("/health", crearHealthRouter({ verificarDb, dbCacheMs: 5_000 }));
+
+    await request(app).get("/health");
+    await request(app).get("/health");
+    nowSpy.mockReturnValue(1_004_999);
+    await request(app).get("/health");
+    expect(verificarDb).toHaveBeenCalledTimes(1);
+
+    nowSpy.mockReturnValue(1_005_000);
+    const res = await request(app).get("/health");
+    expect(res.status).toBe(200);
+    expect(verificarDb).toHaveBeenCalledTimes(2);
+
+    nowSpy.mockRestore();
+  });
 });

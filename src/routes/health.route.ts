@@ -4,12 +4,16 @@ import { logger } from '../utils/logger.js';
 import { alertaService, AlertaService } from '../services/alerta.service.js';
 
 const HEALTH_DB_TIMEOUT_MS = 3_000;
+// /health es público y no pasa por el rate limiter: sin este cache, una ráfaga
+// de llamadas haría un SELECT 1 por request y podría agotar el pool de conexiones.
+const HEALTH_DB_CACHE_MS = 5_000;
 
 export interface HealthRouterDeps {
   verificarDb?: () => Promise<void>;
   estaApagando?: () => boolean;
   alerta?: Pick<AlertaService, 'alertarCaidaServicio'>;
   dbTimeoutMs?: number;
+  dbCacheMs?: number;
 }
 
 async function verificarDbDefault(): Promise<void> {
@@ -38,6 +42,19 @@ export function crearHealthRouter(deps: HealthRouterDeps = {}): Router {
   const estaApagando = deps.estaApagando ?? (() => false);
   const alerta = deps.alerta ?? alertaService;
   const dbTimeoutMs = deps.dbTimeoutMs ?? HEALTH_DB_TIMEOUT_MS;
+  const dbCacheMs = deps.dbCacheMs ?? HEALTH_DB_CACHE_MS;
+
+  // Se comparte la verificación en curso o reciente (exitosa o fallida) entre requests.
+  let verificacionReciente: { promesa: Promise<void>; inicio: number } | null = null;
+  const verificarDbCompartido = (): Promise<void> => {
+    const ahora = Date.now();
+    if (verificacionReciente && ahora - verificacionReciente.inicio < dbCacheMs) {
+      return verificacionReciente.promesa;
+    }
+    const promesa = ejecutarConTimeout(verificarDb(), dbTimeoutMs);
+    verificacionReciente = { promesa, inicio: ahora };
+    return promesa;
+  };
 
   router.get('/', async (_req: Request, res: Response) => {
     const sha = obtenerBuildSha();
@@ -55,7 +72,7 @@ export function crearHealthRouter(deps: HealthRouterDeps = {}): Router {
     }
 
     try {
-      await ejecutarConTimeout(verificarDb(), dbTimeoutMs);
+      await verificarDbCompartido();
       return res.status(200).json({
         status: 'ok',
         db: 'ok',

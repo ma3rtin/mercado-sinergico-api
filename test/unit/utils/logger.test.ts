@@ -86,6 +86,16 @@ describe("logger estructurado JSON y redacción de PII", () => {
     expect(parsed.error.message).toContain("Bearer [REDACTED]");
   });
 
+  it("conserva el stack trace del Error, redactado", () => {
+    const err = new Error("Falló envío a comprador@gmail.com");
+    logger.error("operacion.fallida", { error: err });
+
+    const parsed = JSON.parse(errorSpy.mock.calls[0][0] as string);
+    expect(parsed.error.stack).toContain("logger.test");
+    expect(parsed.error.stack).toContain("[REDACTED_EMAIL]");
+    expect(parsed.error.stack).not.toContain("comprador@gmail.com");
+  });
+
   it("propaga requestId, pedidoId, paymentId y paymentTraceId por AsyncLocalStorage", () => {
     ejecutarConContextoLog({ requestId: "req-99" }, () => {
       enriquecerContextoLog({
