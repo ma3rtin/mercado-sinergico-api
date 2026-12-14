@@ -105,10 +105,12 @@ export class AlertaService {
     for (const [clave, valor] of Object.entries(metadataSegura)) {
       if (valor === undefined || valor === null || valor === '') continue;
       if (camposEmbed.length >= 12) break;
-      const textoValor =
-        typeof valor === 'string' ? valor : JSON.stringify(valor);
+      const textoValor = (
+        typeof valor === 'string' ? valor : JSON.stringify(valor)
+      ).trim();
+      if (!textoValor) continue;
       camposEmbed.push({
-        name: clave,
+        name: clave.slice(0, 256),
         value: textoValor.slice(0, 250),
         inline: textoValor.length <= 32,
       });
@@ -121,8 +123,8 @@ export class AlertaService {
       text: `${icono} ${resumenTexto}`,
       embeds: [
         {
-          title: `${icono} ${opciones.evento}`,
-          description: mensajeSeguro,
+          title: `${icono} ${opciones.evento}`.slice(0, 256),
+          description: mensajeSeguro.slice(0, 2000),
           color: colorEmbed,
           fields: camposEmbed,
           timestamp,

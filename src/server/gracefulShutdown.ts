@@ -16,7 +16,7 @@ export function crearControladorApagado(deps: GracefulShutdownDeps) {
   const timeoutMs = deps.timeoutMs ?? (Number(process.env.SHUTDOWN_TIMEOUT_MS) || 25_000);
   const salir = deps.salir ?? ((code: number) => process.exit(code));
 
-  async function apagar(signal: string): Promise<void> {
+  async function apagar(signal: string, exitCodeInicial = 0): Promise<void> {
     if (enCurso) {
       logger.warn('shutdown.duplicado_ignorado', { signal });
       return;
@@ -32,7 +32,7 @@ export function crearControladorApagado(deps: GracefulShutdownDeps) {
     }, timeoutMs);
     forceTimer.unref?.();
 
-    let exitCode = 0;
+    let exitCode = exitCodeInicial;
     try {
       await deps.cerrarServidorHttp();
       logger.info('shutdown.http_cerrado', { signal });
@@ -80,7 +80,7 @@ export function crearControladorApagado(deps: GracefulShutdownDeps) {
           detalle: error.message,
         })
         .finally(() => {
-          void apagar('uncaughtException');
+          void apagar('uncaughtException', 1);
         });
     });
   }

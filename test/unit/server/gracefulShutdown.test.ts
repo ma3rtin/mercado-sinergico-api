@@ -84,6 +84,22 @@ describe("gracefulShutdown (SIGTERM / SIGINT)", () => {
     expect(salir).toHaveBeenCalledWith(1);
   });
 
+  it("sale con código 1 cuando el apagado se dispara por uncaughtException aunque el cierre sea limpio", async () => {
+    const salir = jest.fn();
+    const controlador = crearControladorApagado({
+      marcarApagando: jest.fn(),
+      cerrarServidorHttp: jest.fn().mockResolvedValue(undefined),
+      detenerTareas: jest.fn().mockResolvedValue(undefined),
+      desconectarDb: jest.fn().mockResolvedValue(undefined),
+      salir,
+      timeoutMs: 5_000,
+    });
+
+    await controlador.apagar("uncaughtException", 1);
+
+    expect(salir).toHaveBeenCalledWith(1);
+  });
+
   it("permite terminar una request HTTP real en curso ante SIGTERM antes de desconectar DB", async () => {
     const orden: string[] = [];
     let liberarRequest!: () => void;
