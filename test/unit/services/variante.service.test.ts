@@ -373,12 +373,12 @@ describe("VarianteService - actualizarStockBulk", () => {
     expect(mocks.mockExecuteRaw).toHaveBeenCalledTimes(1);
     const query = mocks.mockExecuteRaw.mock.calls[0][0];
     const sql = sqlString(query);
-    expect(sql).toContain("UPDATE ProductoVariante");
-    expect(sql).toContain("stockFisico = CASE id");
-    expect(sql).toContain("ELSE stockFisico END");
-    expect(sql).toContain("WHERE id IN");
+    expect(sql).toContain('UPDATE "ProductoVariante"');
+    expect(sql).toContain('"stockFisico" = CASE "id"');
+    expect(sql).toContain('ELSE "stockFisico" END');
+    expect(sql).toContain('WHERE "id" IN');
     expect(sql).not.toContain(",WHEN");
-    expect(sql).toMatch(/CASE id WHEN \d+ THEN [^,]+ WHEN \d+ THEN [^,]+ END/);
+    expect(sql).toMatch(/CASE "id" WHEN \d+ THEN [^,]+ WHEN \d+ THEN [^,]+ END/);
     expect(query.values).toEqual([1, 5, 2, null, 1, 2]);
   });
 
@@ -456,16 +456,16 @@ describe("VarianteService - actualizarVarianteBulk", () => {
     expect(mocks.mockExecuteRaw).toHaveBeenCalledTimes(1);
     const query = mocks.mockExecuteRaw.mock.calls[0][0];
     const sql = sqlString(query);
-    expect(sql).toContain("UPDATE ProductoVariante");
-    expect(sql).toContain("sku = CASE id");
-    expect(sql).toContain("stockFisico = CASE id");
-    expect(sql).toContain("activo = CASE id");
-    expect(sql).toContain("precioExtra = CASE id");
-    expect(sql).toContain("WHERE id IN");
+    expect(sql).toContain('UPDATE "ProductoVariante"');
+    expect(sql).toContain('"sku" = CASE "id"');
+    expect(sql).toContain('"stockFisico" = CASE "id"');
+    expect(sql).toContain('"activo" = CASE "id"');
+    expect(sql).toContain('"precioExtra" = CASE "id"');
+    expect(sql).toContain('WHERE "id" IN');
 
     expect(sql).not.toContain(",WHEN");
-    expect(sql).toMatch(/CASE id WHEN \d+ THEN [^,]+ WHEN \d+ THEN [^,]+ END/);
-    expect(sql).toMatch(/ELSE \w+ END, \w+ = CASE/);
+    expect(sql).toMatch(/CASE "id" WHEN \d+ THEN [^,]+ WHEN \d+ THEN [^,]+ END/);
+    expect(sql).toMatch(/ELSE "\w+" END, "\w+" = CASE/);
 
     expect(query.values).toEqual([
       1, "SKU-1", 2, "SKU-2",

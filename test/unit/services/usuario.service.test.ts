@@ -505,5 +505,94 @@ describe("UsuarioService", () => {
         }),
       }));
     });
+
+    it("debería normalizar el email a minúsculas y sin espacios al buscar y registrar (compatibilidad PostgreSQL)", async () => {
+      mocks.mockUsuarioFindUnique.mockResolvedValueOnce(null);
+
+      await service.buscarPorEmail("  Juan.Perez@Example.COM ");
+
+      expect(mocks.mockUsuarioFindUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { email: "juan.perez@example.com" },
+        })
+      );
+    });
+
+    it("debería normalizar el email a minúsculas al actualizarlo desde el perfil", async () => {
+      mocks.mockUsuarioFindUnique
+        .mockResolvedValueOnce({
+          email: "viejo@example.com",
+          contraseña: "hashedPassword",
+        })
+        .mockResolvedValueOnce({
+          id: 11,
+          email: "nuevo@example.com",
+          nombre: "Local User",
+          contraseña: "hashedPassword",
+          rolId: 2,
+          rol: { nombre: "Usuario" },
+          localidad: null,
+          direccion: null,
+        });
+      mocks.mockUsuarioUpdate.mockResolvedValueOnce({
+        id: 11,
+        email: "nuevo@example.com",
+        nombre: "Local User",
+      });
+      mocks.mockTokenUpdateMany.mockResolvedValueOnce({ count: 0 });
+      mocks.mockTokenCreate.mockResolvedValueOnce({ id: 1 });
+
+      await service.actualizarUsuario(11, {
+        email: "  Nuevo@Example.COM ",
+        contraseñaActual: "Pass1234!",
+      } as any);
+
+      expect(mocks.mockUsuarioUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 11 },
+          data: expect.objectContaining({
+            email: "nuevo@example.com",
+            emailVerificadoEn: null,
+          }),
+        })
+      );
+    });
+
+    it("no debería tratar como cambio de email si sólo cambia el uso de mayúsculas/minúsculas", async () => {
+      mocks.mockUsuarioFindUnique
+        .mockResolvedValueOnce({
+          email: "local@example.com",
+          contraseña: "hashedPassword",
+        })
+        .mockResolvedValueOnce({
+          id: 11,
+          email: "local@example.com",
+          nombre: "Local User",
+          contraseña: "hashedPassword",
+          rolId: 2,
+          rol: { nombre: "Usuario" },
+          localidad: null,
+          direccion: null,
+        });
+      mocks.mockUsuarioUpdate.mockResolvedValueOnce({
+        id: 11,
+        email: "local@example.com",
+        nombre: "Local User",
+      });
+
+      await service.actualizarUsuario(11, {
+        email: "LOCAL@EXAMPLE.COM",
+      } as any);
+
+      expect(mocks.mockUsuarioUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 11 },
+          data: expect.objectContaining({
+            email: "local@example.com",
+            emailVerificadoEn: undefined,
+          }),
+        })
+      );
+    });
   });
 });
