@@ -6,6 +6,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { parseEnteroPositivo, parsePrecio } from '../utils/numeros.js';
 import { CustomError } from '../errors/custom.error.js';
 import { esAdminRequest } from '../utils/auth.js';
+import { logger } from '../utils/logger.js';
 
 export class ProductoController {
   constructor(
@@ -120,13 +121,14 @@ export class ProductoController {
     const totalBytes = [...(campos?.icono ?? []), ...(campos?.imagenes ?? [])]
       .reduce((sum, f) => sum + f.buffer.length, 0);
     const memBefore = process.memoryUsage();
-    console.log(
-      `[createProducto] Archivos recibidos: ${totalArchivos} ` +
-      `(icono: ${campos?.icono?.length ?? 0}, imagenes: ${campos?.imagenes?.length ?? 0}), ` +
-      `tamaño total: ${(totalBytes / 1024).toFixed(1)} KB, ` +
-      `heap: ${(memBefore.heapUsed / 1024 / 1024).toFixed(1)} MB / ${(memBefore.heapTotal / 1024 / 1024).toFixed(1)} MB, ` +
-      `rss: ${(memBefore.rss / 1024 / 1024).toFixed(1)} MB`
-    );
+    logger.info('producto.crear.archivos_recibidos', {
+      totalArchivos,
+      icono: campos?.icono?.length ?? 0,
+      imagenes: campos?.imagenes?.length ?? 0,
+      tamanoKB: Number((totalBytes / 1024).toFixed(1)),
+      heapUsedMB: Number((memBefore.heapUsed / 1024 / 1024).toFixed(1)),
+      rssMB: Number((memBefore.rss / 1024 / 1024).toFixed(1)),
+    });
 
     const producto: ProductoDTO = {
       nombre: body.nombre,
@@ -157,11 +159,11 @@ export class ProductoController {
 
     const urls = await this.imagenService.subirArchivosEnLotes(todosLosArchivos);
     const memAfter = process.memoryUsage();
-    console.log(
-      `[createProducto] Imagenes subidas: ${urls.length} URLs, ` +
-      `heap: ${(memAfter.heapUsed / 1024 / 1024).toFixed(1)} MB / ${(memAfter.heapTotal / 1024 / 1024).toFixed(1)} MB, ` +
-      `rss: ${(memAfter.rss / 1024 / 1024).toFixed(1)} MB`
-    );
+    logger.info('producto.crear.imagenes_subidas', {
+      cantidadUrls: urls.length,
+      heapUsedMB: Number((memAfter.heapUsed / 1024 / 1024).toFixed(1)),
+      rssMB: Number((memAfter.rss / 1024 / 1024).toFixed(1)),
+    });
 
     const [urlPrincipal, ...urlsAdicionales] = urls;
     producto.imagen_url = urlPrincipal;
@@ -169,12 +171,12 @@ export class ProductoController {
       producto.imagenes = urlsAdicionales;
     }
 
-    console.log('[createProducto] Guardando producto en base de datos...');
     const dbStart = Date.now();
     const newProducto = await this.productoService.create(producto);
-    console.log(
-      `[createProducto] Producto creado con ID: ${newProducto.id_producto} en ${Date.now() - dbStart}ms`
-    );
+    logger.info('producto.creado', {
+      productoId: newProducto.id_producto,
+      duracionMs: Date.now() - dbStart,
+    });
     res.status(201).json(newProducto);
   });
 

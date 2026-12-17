@@ -126,7 +126,7 @@ describe("PaquetePublicadoService — notificaciones a 3 compradores (BCC y traz
       await service.marcarCompleto(10);
 
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("101, 102, 103")
+        expect.stringContaining("[101,102,103]")
       );
       consoleErrorSpy.mockRestore();
     });
@@ -159,7 +159,7 @@ describe("PaquetePublicadoService — notificaciones a 3 compradores (BCC y traz
       await service.confirmarCompraFabricante(20);
 
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("101, 102, 103")
+        expect.stringContaining("[101,102,103]")
       );
       consoleErrorSpy.mockRestore();
     });
@@ -192,7 +192,7 @@ describe("PaquetePublicadoService — notificaciones a 3 compradores (BCC y traz
       await service.marcarPedidosEnCamino(30, [101, 102, 103]);
 
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("101, 102, 103")
+        expect.stringContaining("[101,102,103]")
       );
       consoleErrorSpy.mockRestore();
     });
@@ -233,7 +233,7 @@ describe("PaquetePublicadoService — notificaciones a 3 compradores (BCC y traz
       await service.cancelarYReembolsar(40);
 
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("101, 102, 103")
+        expect.stringContaining("[101,102,103]")
       );
       consoleErrorSpy.mockRestore();
     });
@@ -264,7 +264,7 @@ describe("PaquetePublicadoService — notificaciones a 3 compradores (BCC y traz
       await expect(service.notificarCompradores(50)).rejects.toMatchObject({ status: 503 });
       expect(mocks.mockPaqueteUpdate).not.toHaveBeenCalled();
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("101, 102, 103")
+        expect.stringContaining("[101,102,103]")
       );
       consoleErrorSpy.mockRestore();
     });

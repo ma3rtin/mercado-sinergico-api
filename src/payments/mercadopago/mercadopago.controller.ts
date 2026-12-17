@@ -3,6 +3,12 @@ import { Request, Response } from 'express';
 import { PedidoPagoService } from '../../services/pedidoPago.service.js';
 import { envs } from '../../config/envs.js';
 import { CustomError } from '../../errors/custom.error.js';
+import {
+  construirPaymentTraceId,
+  enriquecerContextoLog,
+  logger,
+} from '../../utils/logger.js';
+import { alertaService } from '../../services/alerta.service.js';
 
 interface MercadoPagoWebhook {
   type?: string;
@@ -191,6 +197,20 @@ export class MercadoPagoController {
 
     let feedback = this.construirMensajeFeedback(resultadoDefault, statusQuery);
 
+    if (validPaymentId || pedidoId) {
+      enriquecerContextoLog({
+        ...(validPaymentId ? { paymentId: validPaymentId } : {}),
+        ...(pedidoId ? { pedidoId, paymentTraceId: construirPaymentTraceId(pedidoId) } : {}),
+      });
+    }
+
+    logger.info('pago.retorno.recibido', {
+      resultadoDefault,
+      paymentId: validPaymentId,
+      pedidoId,
+      statusQuery,
+    });
+
     if (validPaymentId) {
       try {
         const confirmacion = await this.pedidoPagoService.confirmarPago(validPaymentId);
@@ -199,7 +219,12 @@ export class MercadoPagoController {
           feedback = this.construirMensajeFeedback(resultadoDefault, confirmacion.status);
         }
       } catch (error) {
-        console.error(`[MercadoPago Redirect ${resultadoDefault}] Error confirmando pago ${validPaymentId}:`, error);
+        logger.error('pago.retorno.error', {
+          resultadoDefault,
+          paymentId: validPaymentId,
+          pedidoId,
+          error,
+        });
         if (error instanceof CustomError && error.status >= 400 && error.status < 500) {
           feedback = {
             pago: 'error',
@@ -237,11 +262,16 @@ export class MercadoPagoController {
   }
 
   async webhook(req: Request, res: Response) {
+    const inicio = Date.now();
+    let paymentIdLog: number | string | undefined;
+
     try {
       let body: MercadoPagoWebhook;
       try {
         body = this.parsearBodyWebhook(req.body);
       } catch {
+        logger.warn('pago.webhook.payload_invalido');
+        void alertaService.registrarErrorWebhook({ status: 400, motivo: 'Payload inválido' });
         return res.status(400).json({ error: 'Payload inválido' });
       }
 
@@ -251,8 +281,18 @@ export class MercadoPagoController {
           ? String(body.data.id).trim()
           : undefined;
 
+      paymentIdLog = queryDataId ?? bodyDataId;
+      if (paymentIdLog) {
+        enriquecerContextoLog({ paymentId: paymentIdLog });
+      }
+
       if (queryDataId && bodyDataId && queryDataId.toLowerCase() !== bodyDataId.toLowerCase()) {
-        console.warn('[Webhook] data.id inconsistente entre query y body');
+        logger.warn('pago.webhook.data_id_inconsistente', { queryDataId, bodyDataId });
+        void alertaService.registrarErrorWebhook({
+          paymentId: paymentIdLog,
+          status: 400,
+          motivo: 'data.id inconsistente entre query y body',
+        });
         return res.status(400).json({ error: 'data.id inconsistente entre query y body' });
       }
 
@@ -265,18 +305,34 @@ export class MercadoPagoController {
         const xRequestId = typeof xRequestIdHeader === 'string' ? xRequestIdHeader.trim() : undefined;
 
         if (!xSignature || !xRequestId) {
-          console.warn('[Webhook] Firma de MP ausente — rechazado');
+          logger.warn('pago.webhook.firma_ausente', { paymentId: paymentIdLog });
+          void alertaService.registrarErrorWebhook({
+            paymentId: paymentIdLog,
+            status: 401,
+            motivo: 'Firma de MP ausente',
+          });
           return res.status(401).json({ error: 'Firma requerida' });
         }
 
         const { ts, v1 } = this.parsearFirmaHeader(xSignature);
 
         if (!ts || !v1 || !/^[0-9a-f]+$/i.test(v1)) {
+          logger.warn('pago.webhook.firma_formato_invalido', { paymentId: paymentIdLog });
+          void alertaService.registrarErrorWebhook({
+            paymentId: paymentIdLog,
+            status: 401,
+            motivo: 'Formato de firma inválido',
+          });
           return res.status(401).json({ error: 'Formato de firma inválido' });
         }
 
         if (!this.validarTimestampFirma(ts)) {
-          console.warn('[Webhook] Timestamp de firma expirado o inválido');
+          logger.warn('pago.webhook.timestamp_invalido', { paymentId: paymentIdLog });
+          void alertaService.registrarErrorWebhook({
+            paymentId: paymentIdLog,
+            status: 401,
+            motivo: 'Timestamp de firma expirado o inválido',
+          });
           return res.status(401).json({ error: 'Firma expirada o timestamp inválido' });
         }
 
@@ -295,11 +351,16 @@ export class MercadoPagoController {
         const v1Buffer = Buffer.from(v1, 'hex');
 
         if (hmacBuffer.length !== v1Buffer.length || !timingSafeEqual(hmacBuffer, v1Buffer)) {
-          console.warn('[Webhook] Firma de MP inválida');
+          logger.warn('pago.webhook.firma_invalida', { paymentId: paymentIdLog });
+          void alertaService.registrarErrorWebhook({
+            paymentId: paymentIdLog,
+            status: 401,
+            motivo: 'Firma de MP inválida',
+          });
           return res.status(401).json({ error: 'Firma inválida' });
         }
       } else {
-        console.warn('[Webhook] MP_WEBHOOK_SECRET no configurado — verificación de firma deshabilitada');
+        logger.warn('pago.webhook.sin_secreto', { paymentId: paymentIdLog });
       }
 
       const type =
@@ -309,21 +370,53 @@ export class MercadoPagoController {
 
       const resolvedDataId = queryDataId ?? bodyDataId;
 
+      logger.info('pago.webhook.recibido', {
+        type,
+        paymentId: resolvedDataId,
+      });
+
       if (type === 'payment') {
         const paymentId = Number(resolvedDataId);
         if (!resolvedDataId || !Number.isInteger(paymentId) || paymentId <= 0) {
+          logger.warn('pago.webhook.payment_id_invalido', { resolvedDataId });
+          void alertaService.registrarErrorWebhook({
+            paymentId: resolvedDataId,
+            status: 400,
+            motivo: 'paymentId inválido',
+          });
           return res.status(400).json({ error: 'paymentId inválido' });
         }
+        paymentIdLog = paymentId;
+        enriquecerContextoLog({ paymentId });
         await this.pedidoPagoService.confirmarPago(paymentId);
       }
+
+      logger.info('pago.webhook.procesado', {
+        type,
+        paymentId: paymentIdLog,
+        duracionMs: Date.now() - inicio,
+      });
 
       return res.status(200).send('OK');
     } catch (error) {
       if (error instanceof CustomError && error.status >= 400 && error.status < 500) {
-        console.warn('[Webhook] Error de negocio:', error.message);
+        logger.warn('pago.webhook.error_negocio', {
+          paymentId: paymentIdLog,
+          status: error.status,
+          error,
+        });
         return res.status(error.status).json({ error: error.message });
       }
-      console.error('[Webhook] Error:', error);
+      logger.error('pago.webhook.error', {
+        paymentId: paymentIdLog,
+        duracionMs: Date.now() - inicio,
+        error,
+      });
+      void alertaService.registrarErrorWebhook({
+        paymentId: paymentIdLog,
+        status: 500,
+        motivo: error instanceof Error ? error.message : 'Error interno procesando webhook',
+      });
       return res.status(500).json({ error: 'Webhook error' });
     }
   }

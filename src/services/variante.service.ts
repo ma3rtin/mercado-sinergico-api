@@ -7,6 +7,7 @@ import { ActualizarVarianteDTO } from '../dtos/variante/actualizarVariante.dto.j
 import { ActualizarVarianteBulkDTO } from '../dtos/variante/actualizarVarianteBulk.dto.js';
 import { ImagenService } from './imagen.service.js';
 import { generarVariantesEnTransaccion } from './variante-generacion.helper.js';
+import { logger } from '../utils/logger.js';
 
 export class VarianteService {
   private prisma = prisma;
@@ -75,9 +76,10 @@ export class VarianteService {
   public async generarVariantes(data: GenerarVariantesDTO) {
     const start = Date.now();
     const { productoId, opcionesDisponibles } = data;
-    console.log(
-      `[generarVariantes] Iniciando: productoId=${productoId}, opcionesDisponibles=${JSON.stringify(opcionesDisponibles)}`
-    );
+    logger.info('variantes.generacion.inicio', {
+      productoId,
+      cantidadCaracteristicas: Object.keys(opcionesDisponibles || {}).length,
+    });
 
     const producto = await this.prisma.producto.findUnique({
       where: { id_producto: productoId },
@@ -121,9 +123,11 @@ export class VarianteService {
       { timeout: 20000 }
     );
 
-    console.log(
-      `[generarVariantes] Total: ${Date.now() - start}ms (${variantesCreadas.length} variantes)`
-    );
+    logger.info('variantes.generacion.completada', {
+      productoId,
+      duracionMs: Date.now() - start,
+      cantidadVariantes: variantesCreadas.length,
+    });
 
     return {
       message: `${variantesCreadas.length} variantes generadas correctamente`,
