@@ -22,7 +22,7 @@ export function validarDto<T extends object>(dtoClass: new () => T) {
 
     const dto = plainToInstance(dtoClass, req.body);
 
-    const errors = await validate(dto);
+    const errors = await validate(dto, { whitelist: true });
     if (errors.length > 0) {
       return res.status(400).json({
         message: 'Datos inválidos',

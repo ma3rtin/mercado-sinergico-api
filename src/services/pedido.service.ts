@@ -4,6 +4,7 @@ import { CrearPedidoDTO } from '../dtos/pedido/crearPedido.dto.js';
 
 import { ESTADO_PEDIDO } from '../constants/estado-pedido.js';
 import { ESTADO_PAQUETE } from '../constants/estado-paquete.js';
+import { asegurarPerfilCompleto } from '../utils/perfilCompleto.js';
 
 import {
   PaqueteComputable
@@ -132,6 +133,8 @@ export class PedidoService {
     paqueteId: number,
     dto: CrearPedidoDTO
   ): Promise<number> {
+    await asegurarPerfilCompleto(usuarioId);
+
     const paquete = await this.prisma.paquetePublicado.findUnique({
       where: { id_paquete_publicado: paqueteId },
       select: {

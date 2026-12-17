@@ -1,5 +1,8 @@
+import * as XLSX from "xlsx";
 import { PaquetePublicadoService } from "../../../src/services/paquetePublicado.service";
+import { EmailService } from "../../../src/services/email.service";
 import { ESTADO_PAQUETE } from "../../../src/constants/estado-paquete";
+import { ESTADO_PEDIDO } from "../../../src/constants/estado-pedido";
 
 jest.mock("../../../src/prisma/client", () => {
   const mockTransaction = jest.fn();
@@ -14,6 +17,7 @@ jest.mock("../../../src/prisma/client", () => {
   const mockUsuarioFindUnique = jest.fn();
   const mockPaqueteBaseFindUnique = jest.fn();
   const mockPaqueteBaseUpdate = jest.fn();
+  const mockPedidoFindMany = jest.fn();
 
   return {
     prisma: {
@@ -47,7 +51,7 @@ jest.mock("../../../src/prisma/client", () => {
       localidad: { findUnique: mockLocalidadFindUnique },
       usuario: { findUnique: mockUsuarioFindUnique },
       paqueteBase: { findUnique: mockPaqueteBaseFindUnique, update: mockPaqueteBaseUpdate },
-      pedido: { findMany: jest.fn().mockResolvedValue([]) },
+      pedido: { findMany: mockPedidoFindMany },
     },
     __mocks: {
       mockTransaction,
@@ -62,6 +66,7 @@ jest.mock("../../../src/prisma/client", () => {
       mockUsuarioFindUnique,
       mockPaqueteBaseFindUnique,
       mockPaqueteBaseUpdate,
+      mockPedidoFindMany,
     },
   };
 });
@@ -85,6 +90,7 @@ describe("PaquetePublicadoService", () => {
       mockUsuarioFindUnique,
       mockPaqueteBaseFindUnique,
       mockPaqueteBaseUpdate,
+      mockPedidoFindMany,
     } = require("../../../src/prisma/client").__mocks;
 
     mockPaquetePublicadoFindMany.mockResolvedValue([]);
@@ -98,6 +104,7 @@ describe("PaquetePublicadoService", () => {
     mockUsuarioFindUnique.mockResolvedValue(null);
     mockPaqueteBaseFindUnique.mockResolvedValue({ id_paquete_base: 1, nombre: "Base", archivado: false, productos: [] });
     mockPaqueteBaseUpdate.mockResolvedValue({});
+    mockPedidoFindMany.mockResolvedValue([]);
   });
 
   describe("getAll", () => {
@@ -118,7 +125,7 @@ describe("PaquetePublicadoService", () => {
       );
     });
 
-    it("debería mostrar sólo paquetes Activos por defecto", async () => {
+    it("debería mostrar sólo paquetes Activos en el listado público", async () => {
       const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
       await service.getAll();
       expect(mockPaquetePublicadoFindMany).toHaveBeenCalledWith(
@@ -130,7 +137,7 @@ describe("PaquetePublicadoService", () => {
       );
     });
 
-    it("debería excluir los paquetes vencidos por defecto", async () => {
+    it("debería excluir los paquetes vencidos en el listado público", async () => {
       jest.useFakeTimers();
       const ahora = new Date("2026-08-28T10:00:00.000Z");
       jest.setSystemTime(ahora);
@@ -239,7 +246,6 @@ describe("PaquetePublicadoService", () => {
               categoria_id: { in: [1, 2] },
               marcaId: { in: [3] },
             }),
-
             tipo: { in: ["SINERGICO"] },
           }),
         })
@@ -290,7 +296,6 @@ describe("PaquetePublicadoService", () => {
               categoria_id: { in: [1, 2] },
               marcaId: { in: [3] },
             }),
-
             tipo: { in: ["SINERGICO"] },
           }),
         })
@@ -316,6 +321,72 @@ describe("PaquetePublicadoService", () => {
       const result = await service.getById(1);
       expect(result).toHaveProperty("id_paquete_publicado", 1);
       expect((result as any)?.nombre).toBe("Paquete Publicado Test");
+      expect((result as any)?.pedidos).toBeUndefined();
+      expect((result as any)?.monto_total).toBeUndefined();
+    });
+
+    it("debería ocultar paquetes archivados a usuarios públicos y mostrarlos al administrador", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      const paqueteArchivado = {
+        id_paquete_publicado: 2,
+        nombre: "Archivado",
+        archivado: true,
+        monto_total: 2500,
+        pedidos: [
+          {
+            estadoId: 2,
+            usuarioId: 9,
+            usuario: { id: 9, nombre: "Juan", email: "juan@test.com" },
+            detalles: [{ cantidad: 2 }],
+          },
+        ],
+        descuento: 0,
+      };
+      mockPaquetePublicadoFindUnique.mockResolvedValue(paqueteArchivado);
+
+      expect(await service.getById(2, false)).toBeNull();
+
+      const adminResult = await service.getById(2, true);
+      expect(adminResult).toHaveProperty("id_paquete_publicado", 2);
+      expect((adminResult as any).pedidos).toHaveLength(1);
+      expect((adminResult as any).monto_total).toBe(2500);
+    });
+
+    it("debería ocultar pedidos y monto_total en getAll público pero incluirlos para admin", async () => {
+      const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindMany.mockResolvedValue([
+        {
+          id_paquete_publicado: 1,
+          nombre: "Paquete 1",
+          tipo: "SINERGICO",
+          cant_usuarios_registrados: 0,
+          cant_productos_reservados: 0,
+          monto_total: 900,
+          pedidos: [
+            {
+              estadoId: 2,
+              usuarioId: 5,
+              usuario: { id: 5, nombre: "Ana", email: "ana@test.com" },
+              monto_total: 900,
+              detalles: [{ cantidad: 2 }],
+            },
+          ],
+        },
+      ]);
+
+      const [pub] = await service.getAll(
+        undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, false, false
+      );
+      expect(pub.cant_usuarios_registrados).toBe(1);
+      expect(pub.cant_productos_reservados).toBe(2);
+      expect((pub as any).pedidos).toBeUndefined();
+      expect((pub as any).monto_total).toBeUndefined();
+
+      const [adm] = await service.getAll(
+        undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, false, true
+      );
+      expect((adm as any).pedidos).toHaveLength(1);
+      expect((adm as any).monto_total).toBe(900);
     });
   });
 
@@ -372,7 +443,6 @@ describe("PaquetePublicadoService", () => {
 
       const dto = {
         nombre: "Test Publicado",
-
         paqueteBaseId: 1,
         cant_productos: 10,
         fecha_inicio: "2026-06-20",
@@ -385,7 +455,6 @@ describe("PaquetePublicadoService", () => {
 
     const dtoValido = {
       nombre: "Test Publicado",
-
       paqueteBaseId: 1,
       cant_productos: 10,
       fecha_inicio: "2026-06-20",
@@ -413,7 +482,6 @@ describe("PaquetePublicadoService", () => {
         expect.objectContaining({ data: expect.objectContaining({ nombre: "Test Publicado" }) })
       );
       expect((resultado as any).id_paquete_publicado).toBe(1);
-      expect(mockPaquetePublicadoCreate.mock.calls[0][0].data).not.toHaveProperty('zona');
     });
 
     it("valida el nombre único con el cliente de la transacción, no con prisma directo", async () => {
@@ -597,7 +665,7 @@ describe("PaquetePublicadoService", () => {
       expect(result).toEqual([]);
     });
 
-    it("debería devolver los paquetes con los campos computados aplicados", async () => {
+    it("debería devolver los paquetes con los campos computados públicos y sin pedidos ni monto_total", async () => {
       const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
       mockPaquetePublicadoFindMany.mockResolvedValue([paqueteCrudo]);
 
@@ -608,9 +676,363 @@ describe("PaquetePublicadoService", () => {
           id_paquete_publicado: 1,
           cant_usuarios_registrados: 1,
           cant_productos_reservados: 3,
-          monto_total: 1500,
         })
       );
+      expect((result as any).pedidos).toBeUndefined();
+      expect((result as any).monto_total).toBeUndefined();
+    });
+  });
+
+  describe("notificarCompradores", () => {
+    const ahora = new Date("2026-09-13T15:00:00.000Z");
+    let enviarEmailSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.setSystemTime(ahora);
+      enviarEmailSpy = jest.spyOn(EmailService.prototype, "enviarEmail").mockResolvedValue(true);
+    });
+
+    afterEach(() => {
+      enviarEmailSpy.mockRestore();
+      jest.useRealTimers();
+    });
+
+    it("debería lanzar 404 si el paquete no existe", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue(null);
+
+      await expect(service.notificarCompradores(999)).rejects.toMatchObject({
+        status: 404,
+        message: "Paquete no encontrado",
+      });
+      expect(enviarEmailSpy).not.toHaveBeenCalled();
+    });
+
+    it("debería retornar notificados: 0 sin enviar email ni guardar ultimaNotificacion si no hay compradores activos", async () => {
+      const {
+        mockPaquetePublicadoFindUnique,
+        mockPaquetePublicadoUpdate,
+        mockPedidoFindMany,
+      } = require("../../../src/prisma/client").__mocks;
+
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 1,
+        ultimaNotificacion: null,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+      mockPedidoFindMany.mockResolvedValue([]);
+
+      const resultado = await service.notificarCompradores(1);
+
+      expect(resultado).toEqual({
+        mensaje: "No hay compradores activos para notificar.",
+        notificados: 0,
+      });
+      expect(enviarEmailSpy).not.toHaveBeenCalled();
+      expect(mockPaquetePublicadoUpdate).not.toHaveBeenCalled();
+    });
+
+    it("debería enviar el email deduplicando destinatarios y guardar ultimaNotificacion cuando nunca se notificó", async () => {
+      const {
+        mockPaquetePublicadoFindUnique,
+        mockPaquetePublicadoUpdate,
+        mockPedidoFindMany,
+      } = require("../../../src/prisma/client").__mocks;
+
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 10,
+        ultimaNotificacion: null,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+      mockPedidoFindMany.mockResolvedValue([
+        { usuario: { email: "ana@test.com" } },
+        { usuario: { email: "juan@test.com" } },
+        { usuario: { email: "ana@test.com" } },
+      ]);
+
+      const resultado = await service.notificarCompradores(10);
+
+      expect(enviarEmailSpy).toHaveBeenCalledWith({
+        para: ["ana@test.com", "juan@test.com"],
+        asunto: "Aviso sobre tu pedido - Pack Tech",
+        template: "comprador-aviso-cierre",
+        context: { nombrePaquete: "Pack Tech" },
+      });
+      expect(mockPaquetePublicadoUpdate).toHaveBeenCalledWith({
+        where: { id_paquete_publicado: 10 },
+        data: { ultimaNotificacion: ahora },
+      });
+      expect(resultado).toEqual({
+        mensaje: "Notificación enviada correctamente.",
+        notificados: 2,
+      });
+    });
+
+    it("debería rechazar con 429 indicando horas y minutos restantes si no pasaron 24h", async () => {
+      const {
+        mockPaquetePublicadoFindUnique,
+        mockPaquetePublicadoUpdate,
+      } = require("../../../src/prisma/client").__mocks;
+
+      // Notificado hace 18 h 37 min → faltan 5 h 23 min
+      const hace18h37m = new Date(ahora.getTime() - (18 * 60 + 37) * 60 * 1000);
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 10,
+        ultimaNotificacion: hace18h37m,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+
+      await expect(service.notificarCompradores(10)).rejects.toMatchObject({
+        status: 429,
+        message: "Podés volver a notificar en 5 h 23 min",
+      });
+      expect(enviarEmailSpy).not.toHaveBeenCalled();
+      expect(mockPaquetePublicadoUpdate).not.toHaveBeenCalled();
+    });
+
+    it("debería rechazar con 429 mostrando solo minutos cuando falta menos de 1 hora", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+
+      // Notificado hace 23 h 15 min → faltan 45 min
+      const hace23h15m = new Date(ahora.getTime() - (23 * 60 + 15) * 60 * 1000);
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 10,
+        ultimaNotificacion: hace23h15m,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+
+      await expect(service.notificarCompradores(10)).rejects.toMatchObject({
+        status: 429,
+        message: "Podés volver a notificar en 45 min",
+      });
+      expect(enviarEmailSpy).not.toHaveBeenCalled();
+    });
+
+    it("debería permitir notificar nuevamente cuando ya pasaron al menos 24 horas", async () => {
+      const {
+        mockPaquetePublicadoFindUnique,
+        mockPaquetePublicadoUpdate,
+        mockPedidoFindMany,
+      } = require("../../../src/prisma/client").__mocks;
+
+      const hace24h = new Date(ahora.getTime() - 24 * 60 * 60 * 1000);
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 10,
+        ultimaNotificacion: hace24h,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+      mockPedidoFindMany.mockResolvedValue([{ usuario: { email: "ana@test.com" } }]);
+
+      const resultado = await service.notificarCompradores(10);
+
+      expect(enviarEmailSpy).toHaveBeenCalledTimes(1);
+      expect(mockPaquetePublicadoUpdate).toHaveBeenCalledWith({
+        where: { id_paquete_publicado: 10 },
+        data: { ultimaNotificacion: ahora },
+      });
+      expect(resultado).toEqual({
+        mensaje: "Notificación enviada correctamente.",
+        notificados: 1,
+      });
+    });
+
+    it("debería lanzar 503 y NO guardar ultimaNotificacion si enviarEmail falla (devuelve false)", async () => {
+      const {
+        mockPaquetePublicadoFindUnique,
+        mockPaquetePublicadoUpdate,
+        mockPedidoFindMany,
+      } = require("../../../src/prisma/client").__mocks;
+
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 10,
+        ultimaNotificacion: null,
+        paqueteBase: { nombre: "Pack Tech" },
+      });
+      mockPedidoFindMany.mockResolvedValue([{ usuario: { email: "ana@test.com" } }]);
+      enviarEmailSpy.mockResolvedValue(false);
+
+      await expect(service.notificarCompradores(10)).rejects.toMatchObject({
+        status: 503,
+        message: "No se pudo enviar la notificación por correo. Intentá nuevamente más tarde.",
+      });
+      expect(mockPaquetePublicadoUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("privacidad PII en consultas públicas", () => {
+    const paqueteConPedidos = {
+      id_paquete_publicado: 1,
+      nombre: "Pack Público",
+      tipo: "SINERGICO",
+      cant_usuarios_registrados: 0,
+      cant_productos_reservados: 0,
+      monto_total: 0,
+      descuento: 10,
+      pedidos: [
+        {
+          id_pedido: 101,
+          estadoId: ESTADO_PEDIDO.PAGADO,
+          usuarioId: 7,
+          usuario: { id: 7, nombre: "Ana Secreta", email: "ana@privado.com" },
+          monto_total: 1500,
+          detalles: [{ cantidad: 2 }],
+        },
+      ],
+    };
+
+    it("getAll omite pedidos y monto_total pero conserva las métricas públicas computadas", async () => {
+      const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindMany.mockResolvedValue([paqueteConPedidos]);
+
+      const [resultado] = await service.getAll();
+
+      expect((resultado as any).pedidos).toBeUndefined();
+      expect((resultado as any).monto_total).toBeUndefined();
+      expect(resultado.cant_usuarios_registrados).toBe(1);
+      expect(resultado.cant_productos_reservados).toBe(2);
+    });
+
+    it("getPorCerrarse omite pedidos de terceros", async () => {
+      const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindMany.mockResolvedValue([paqueteConPedidos]);
+
+      const [resultado] = await service.getPorCerrarse();
+
+      expect((resultado as any).pedidos).toBeUndefined();
+      expect(resultado.cant_productos_reservados).toBe(2);
+    });
+
+    it("getById (público, incluirPedidos=false) omite pedidos y conserva métricas computadas", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue(paqueteConPedidos);
+
+      const resultado = await service.getById(1, false);
+
+      expect((resultado as any).pedidos).toBeUndefined();
+      expect((resultado as any).cant_usuarios_registrados).toBe(1);
+      expect((resultado as any).cant_productos_reservados).toBe(2);
+    });
+
+    it("getById (admin, incluirPedidos=true) incluye pedidos mapeados para gestión", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue(paqueteConPedidos);
+
+      const resultado = await service.getById(1, true);
+
+      expect((resultado as any).pedidos).toHaveLength(1);
+      expect((resultado as any).pedidos[0].usuario.email).toBe("ana@privado.com");
+      expect((resultado as any).pedidos[0].pedidoProductos).toEqual([{ cantidad: 2 }]);
+    });
+
+    it("getRelacionados no pide ni expone pedidos", async () => {
+      const { mockPaquetePublicadoFindUnique, mockPaquetePublicadoFindMany } =
+        require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue({
+        id_paquete_publicado: 1,
+        paqueteBase: { categoria_id: 2 },
+      });
+      mockPaquetePublicadoFindMany.mockResolvedValue([
+        { id_paquete_publicado: 2, cant_usuarios_registrados: 5, cant_productos: 10 },
+      ]);
+
+      await service.getRelacionados(1);
+
+      const includeArg = mockPaquetePublicadoFindMany.mock.calls[0][0].include;
+      expect(includeArg.pedidos).toBeUndefined();
+    });
+  });
+
+  describe("exportarFabrica y exportarLogistica — exclusión de CANCELADO (8)", () => {
+    const mockPaqueteReportes = {
+      id_paquete_publicado: 5,
+      paqueteBase: { nombre: "Pack Enérgico" },
+      pedidos: [
+        {
+          id_pedido: 1,
+          estadoId: ESTADO_PEDIDO.PAGADO,
+          estado: { nombre: "Pagado" },
+          usuario: {
+            nombre: "Ana Pagado",
+            telefono: "1155551111",
+            email: "ana@test.com",
+            direccion: {
+              calle: "Av. Santa Fe",
+              numero: 1234,
+              piso: null,
+              departamento: null,
+              localidad: { nombre: "Palermo" },
+            },
+          },
+          detalles: [{ productoId: 10, cantidad: 2, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+        },
+        {
+          id_pedido: 2,
+          estadoId: ESTADO_PEDIDO.RESERVADO,
+          estado: { nombre: "Reservado" },
+          usuario: { nombre: "Juan Reservado", telefono: "222", email: "juan@test.com", direccion: null },
+          detalles: [{ productoId: 10, cantidad: 3, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+        },
+        {
+          id_pedido: 3,
+          estadoId: ESTADO_PEDIDO.CANCELADO,
+          estado: { nombre: "Cancelado" },
+          usuario: { nombre: "Pedro Cancelado", telefono: "333", email: "pedro@test.com", direccion: null },
+          detalles: [{ productoId: 10, cantidad: 99, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+        },
+        {
+          id_pedido: 4,
+          estadoId: ESTADO_PEDIDO.PENDIENTE,
+          estado: { nombre: "Pendiente" },
+          usuario: { nombre: "Sofi Pendiente", telefono: "444", email: "sofi@test.com", direccion: null },
+          detalles: [{ productoId: 10, cantidad: 50, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+        },
+        {
+          id_pedido: 5,
+          estadoId: ESTADO_PEDIDO.REEMBOLSADO,
+          estado: { nombre: "Reembolsado" },
+          usuario: { nombre: "Luis Reembolso", telefono: "555", email: "luis@test.com", direccion: null },
+          detalles: [{ productoId: 10, cantidad: 40, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+        },
+      ],
+    };
+
+    it("exportarFabrica incluye PAGADO y RESERVADO pero excluye PENDIENTE, REEMBOLSADO y CANCELADO", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue(mockPaqueteReportes);
+
+      const buffer = await service.exportarFabrica(5);
+      const wb = XLSX.read(buffer, { type: "buffer" });
+      const rows = XLSX.utils.sheet_to_json<any[]>(wb.Sheets["Consolidado"], { header: 1 });
+
+      const filaCantidadPedidos = rows.find((r) => r[0] === "Pedidos Aprobados");
+      expect(filaCantidadPedidos?.[1]).toBe(2);
+
+      const filaSku = rows.find((r) => r[0] === "SKU-A");
+      expect(filaSku?.[4]).toBe(5); // 2 (Pagado) + 3 (Reservado), sin los 99 Cancelados
+    });
+
+    it("exportarLogistica excluye CANCELADO y etiqueta correctamente los pedidos RESERVADO", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue(mockPaqueteReportes);
+
+      const buffer = await service.exportarLogistica(5);
+      const wb = XLSX.read(buffer, { type: "buffer" });
+      const rows = XLSX.utils.sheet_to_json<any[]>(wb.Sheets["Logistica"], { header: 1 });
+
+      const compradores = rows.map((r) => r[1]);
+      expect(compradores).toContain("Ana Pagado");
+      expect(compradores).toContain("Juan Reservado");
+      expect(compradores).not.toContain("Pedro Cancelado");
+      expect(compradores).not.toContain("Sofi Pendiente");
+      expect(compradores).not.toContain("Luis Reembolso");
+
+      const filaPagado = rows.find((r) => r[1] === "Ana Pagado");
+      expect(filaPagado?.[4]).toBe("Av. Santa Fe 1234, Palermo");
+      expect(filaPagado?.[4]).not.toBe("N/A");
+
+      const filaReservado = rows.find((r) => r[1] === "Juan Reservado");
+      expect(filaReservado?.[9]).toBe("Reservado");
     });
   });
 });

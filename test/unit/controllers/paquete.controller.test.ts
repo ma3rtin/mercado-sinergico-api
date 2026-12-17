@@ -47,6 +47,26 @@ describe("PaqueteController", () => {
     next = jest.fn();
   });
 
+  it("rechaza con 403 si un usuario no administrador pide includeArchived=true en getAll", async () => {
+    req.query = { includeArchived: "true" };
+    req.user = { id: 2, rol: "Usuario" };
+
+    await controller.getAll(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(service.getAll).not.toHaveBeenCalled();
+  });
+
+  it("permite includeArchived=true en getAll para Administrador", async () => {
+    req.query = { includeArchived: "true" };
+    req.user = { id: 1, rol: "Administrador" };
+
+    await controller.getAll(req, res, next);
+
+    expect(service.getAll).toHaveBeenCalledWith(true);
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
   it.skip("deberia crear un paquete y devolver estado 201 con el paquete creado", async () => {
     await controller.create(req, res, next);
     

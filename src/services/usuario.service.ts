@@ -7,7 +7,7 @@ import { UsuarioUpdateDTO } from '../dtos/usuario/usuarioUpdate.dto.js';
 import type { Direccion, Prisma, Usuario, Localidad, Zona } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 
-export type UsuarioMapeado = Usuario & {
+export type UsuarioMapeado = Omit<Usuario, 'contraseña' | 'rolId'> & {
   rol: { nombre: string } | null;
   localidad: (Localidad & { zonas: Zona[] }) | null;
   direccion: (Direccion & { localidad: (Localidad & { zonas: Zona[] }) | null }) | null;
@@ -19,6 +19,7 @@ import { ImagenService } from '../services/imagen.service.js';
 import { generarAvatar } from '../utils/avatar.js';
 import { EmailService } from './email.service.js';
 import { envs } from '../config/envs.js';
+import { logger } from '../utils/logger.js';
 
 export class UsuarioService {
   private prismaClient = prisma;
@@ -75,8 +76,13 @@ export class UsuarioService {
     }
   }
 
+  private normalizarEmail(email: string): string {
+    return email.trim().toLowerCase();
+  }
+
   public async registrar(usuario: UsuarioDTO): Promise<Usuario> {
-    const { email, contraseña, nombre, telefono, fecha_nac } = usuario;
+    const { contraseña, nombre, telefono, fecha_nac } = usuario;
+    const email = this.normalizarEmail(usuario.email);
 
     const usuarioExistente = await this.buscarPorEmail(email);
     if (usuarioExistente) {
@@ -108,7 +114,11 @@ export class UsuarioService {
     try {
       await this.crearYEnviarTokenVerificacion(usuarioCreado);
     } catch (error) {
-      console.error('No se pudo enviar el email de activación al registrarse:', error);
+      logger.error('usuario.email_verificacion_fallido', {
+        usuarioId: usuarioCreado.id,
+        origen: 'registro',
+        error,
+      });
     }
 
     return usuarioCreado;
@@ -181,7 +191,7 @@ export class UsuarioService {
     email: string
   ): Promise<(Usuario & { rol: { nombre: string } }) | null> {
     return await this.prismaClient.usuario.findUnique({
-      where: { email },
+      where: { email: this.normalizarEmail(email) },
       include: { rol: { select: { nombre: true } } },
     });
   }
@@ -222,8 +232,12 @@ export class UsuarioService {
       };
     };
 
+    // Se sacan a mano y no con `omit` para que el contrato se pueda testear
+    // con Prisma mockeado.
+    const { contraseña: _contraseña, rolId: _rolId, ...publico } = user;
+
     return {
-      ...user,
+      ...publico,
       localidad: mapLocalidad(user.localidad),
       direccion: user.direccion ? {
         ...user.direccion,
@@ -235,7 +249,7 @@ export class UsuarioService {
   public async actualizarUsuario(
     userId: number,
     datos: Partial<UsuarioDTO>
-  ): Promise<Usuario> {
+  ): Promise<UsuarioMapeado> {
     const { email, nombre, telefono, fecha_nac, contraseña, imagen_url, localidad_id, calle, numero, piso, dpto, cp, observaciones, contraseñaActual } = datos as UsuarioUpdateDTO;
 
     let contraseñaHash: string | undefined = undefined;
@@ -243,14 +257,19 @@ export class UsuarioService {
       contraseñaHash = await cifrarContraseña(contraseña);
     }
 
+    const emailNormalizado = email ? this.normalizarEmail(email) : undefined;
+
     let emailCambiando = false;
-    if (email) {
+    if (emailNormalizado) {
       const usuarioActual = await this.prismaClient.usuario.findUnique({
         where: { id: userId },
         select: { email: true, contraseña: true },
       });
 
-      if (usuarioActual && email !== usuarioActual.email) {
+      if (
+        usuarioActual &&
+        emailNormalizado !== this.normalizarEmail(usuarioActual.email)
+      ) {
         if (!usuarioActual.contraseña) {
           throw new CustomError('Tu cuenta usa Google para iniciar sesión, no podés cambiar el email manualmente', 400);
         }
@@ -281,7 +300,7 @@ export class UsuarioService {
     const usuario = await this.prismaClient.usuario.update({
       where: { id: userId },
       data: {
-        email: email ?? undefined,
+        email: emailNormalizado ?? undefined,
         nombre: nombre ?? undefined,
         telefono: telefono ?? undefined,
         fecha_nac: fecha_nac ? new Date(fecha_nac) : undefined,
@@ -296,7 +315,11 @@ export class UsuarioService {
       try {
         await this.crearYEnviarTokenVerificacion(usuario);
       } catch (error) {
-        console.error('No se pudo enviar el email de activación tras cambiar el email:', error);
+        logger.error('usuario.email_verificacion_fallido', {
+          usuarioId: usuario.id,
+          origen: 'cambio_email',
+          error,
+        });
       }
     }
 
@@ -326,7 +349,10 @@ export class UsuarioService {
       });
     }
 
-    return (await this.obtenerUsuario(userId)) ?? usuario;
+    const actualizado = await this.obtenerUsuario(userId);
+    if (actualizado) return actualizado;
+    const { contraseña: _contraseña, rolId: _rolId, ...publico } = usuario;
+    return { ...publico, rol: null, localidad: null, direccion: null };
   }
 
   public async verificarEmail(tokenPlano: string): Promise<void> {
@@ -374,7 +400,7 @@ export class UsuarioService {
 
   public async reenviarVerificacionEmail(email: string): Promise<void> {
     const usuario = await this.prismaClient.usuario.findUnique({
-      where: { email },
+      where: { email: this.normalizarEmail(email) },
       select: { id: true, email: true, nombre: true, emailVerificadoEn: true },
     });
 
@@ -406,7 +432,9 @@ export class UsuarioService {
       );
     }
 
-    let usuario = await this.buscarPorEmail(email);
+    const emailNormalizado = this.normalizarEmail(email);
+
+    let usuario = await this.buscarPorEmail(emailNormalizado);
 
     if (!usuario) {
       // Subir imagen de Firebase o generar avatar por defecto
@@ -428,7 +456,7 @@ export class UsuarioService {
 
       usuario = await this.prismaClient.usuario.create({
         data: {
-          email,
+          email: emailNormalizado,
           nombre: name || 'Usuario Firebase',
           contraseña: '', // No se usa para Firebase
           telefono: '',

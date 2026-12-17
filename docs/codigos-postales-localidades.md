@@ -85,7 +85,7 @@ La falta de CP no debe convertirse en `0`, `1000` o `1900` por defecto. El usuar
 
 ## Implementación y contrato
 
-La migración `20261001000000_codigos_postales_referencia` completa `Localidad.codigo_postal` únicamente cuando `activa = true` y el valor es `NULL`. Conserva CP ya cargados, localidades inactivas, IDs, relaciones y todo `Direccion`. Es repetible sin sobrescribir personalizaciones. Las diez entradas ambiguas quedan como estaban (normalmente `NULL` tras la migración anterior).
+La migración `20261217000100_codigos_postales_referencia` completa `Localidad.codigo_postal` únicamente cuando `activa = true` y el valor es `NULL`. Conserva CP ya cargados, localidades inactivas, IDs, relaciones y todo `Direccion`. Es repetible sin sobrescribir personalizaciones. Las diez entradas ambiguas quedan como estaban (normalmente `NULL` tras la migración anterior).
 
 No se modifica la migración anterior para incorporar estos datos: instalaciones que ya retiraron las zonas reciben esta migración adicional. `GET /api/localidades` sigue devolviendo `codigo_postal: number | null`, ahora con referencias cuando existen. No cambian esquema Prisma ni DTO. Los formularios deben permitir un CP de domicilio diferente; el frontend revisado mantiene el valor del domicilio y no copia el CP del catálogo automáticamente.
 

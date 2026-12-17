@@ -1,20 +1,21 @@
 services:
-  mysql:
-    image: mysql:8.4
-    container_name: mercado-sinergico-mysql
+  postgres:
+    image: postgres:16-alpine
+    container_name: mercado-sinergico-postgres
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: mercado_dev
-      MYSQL_DATABASE: mercado_sinergico
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: mercado_sinergico_dev
     ports:
-      - "3307:3306"
+      - "5432:5432"
     volumes:
-      - mercado-sinergico-mysql:/var/lib/mysql
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-pmercado_dev"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d mercado_sinergico_dev"]
       interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 10
 
 volumes:
-  mercado-sinergico-mysql:
+  postgres_data:

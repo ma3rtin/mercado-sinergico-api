@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { MercadoPagoController } from './mercadopago.controller.js';
 import { PedidoPagoService } from '../../services/pedidoPago.service.js';
 import { MercadoPagoService } from './mercadopago.service.js';
-import { envs } from '../../config/envs.js';
 
 export const mercadoPagoRouter = Router();
 
@@ -15,20 +14,17 @@ mercadoPagoRouter.post(
   mercadoPagoController.webhook.bind(mercadoPagoController)
 );
 
-mercadoPagoRouter.get('/success', (req, res) => {
-  res.redirect(
-    envs.FRONTEND_URL + '/mis-pedidos'
-  );
-});
+mercadoPagoRouter.get(
+  '/success',
+  mercadoPagoController.success.bind(mercadoPagoController)
+);
 
-mercadoPagoRouter.get('/failure', (req, res) => {
-  res.redirect(
-    envs.FRONTEND_URL + '/mis-pedidos'
-  );
-});
+mercadoPagoRouter.get(
+  '/failure',
+  mercadoPagoController.failure.bind(mercadoPagoController)
+);
 
-mercadoPagoRouter.get('/pending', (req, res) => {
-  res.redirect(
-    envs.FRONTEND_URL + '/mis-pedidos'
-  );
-});
+mercadoPagoRouter.get(
+  '/pending',
+  mercadoPagoController.pending.bind(mercadoPagoController)
+);

@@ -28,21 +28,20 @@ npm install
 ```
 
 ### 3. Configurar variables de entorno
-Crear un archivo `.env` copiando las claves del `.env.example` con sus valores reales (DB, Firebase, etc).  
-Ejemplo básico:
+Copiar `.env.example` a `.env` y reemplazar los placeholders por credenciales **de prueba** (base local, usuarios de prueba de Mercado Pago, etc.). Nunca usar valores de producción en local: leer la advertencia al principio de `.env.example`.
 
-```env
-PORT=3000
-DATABASE_URL="mysql://user:password@host:port/db"
-FIREBASE_PROJECT_ID="..."
-FIREBASE_PRIVATE_KEY="..."
-FIREBASE_CLIENT_EMAIL="..."
-```
+Los placeholders pasan la validación de arranque, así que un valor sin reemplazar no frena el servidor: falla recién al usar ese servicio.
 
-### 4. Ejecutar migraciones de Prisma
+### 4. Base de datos PostgreSQL, migraciones y seed
+Podés usar un PostgreSQL local (`docker compose up -d`) o una base de desarrollo en Supabase (configurando `DATABASE_URL` con Transaction Pooler `:6543` y `DIRECT_URL` con Session Pooler `:5432`).
+
 ```bash
-npx prisma migrate dev
+npx prisma migrate deploy
+npm run seed
 ```
+
+- `npm run seed` carga de forma idempotente los **datos de referencia** (roles, estados, zonas, localidades, categorías y marcas base).
+- `npm run seed:demo` *(sólo desarrollo/local)* carga además usuarios, productos y paquetes de prueba iniciales.
 
 ### 5. Iniciar el servidor
 ```bash

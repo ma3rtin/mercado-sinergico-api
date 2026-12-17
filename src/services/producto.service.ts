@@ -42,7 +42,7 @@ export class ProductoService {
   ): Prisma.ProductoWhereInput {
     const where: Prisma.ProductoWhereInput = {};
     if (name) {
-      where.nombre = { contains: name };
+      where.nombre = { contains: name, mode: 'insensitive' };
     }
     if (!includeArchived) {
       where.archivado = false;
@@ -372,7 +372,7 @@ export class ProductoService {
         // espera a que esta transacción termine en vez de decidir
         // huboCambioPlantilla con un plantillaId que quedó desactualizado.
         const filas = await tx.$queryRaw<{ plantillaId: number | null }[]>`
-          SELECT plantillaId FROM Producto WHERE id_producto = ${id} FOR UPDATE
+          SELECT "plantillaId" FROM "Producto" WHERE "id_producto" = ${id} FOR UPDATE
         `;
         const productoActual = filas[0];
 

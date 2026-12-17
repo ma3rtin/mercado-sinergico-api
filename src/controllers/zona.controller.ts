@@ -32,8 +32,11 @@ export class ZonaController {
   });
 
   update = asyncHandler(async (req: Request, res: Response) => {
-    const { id } = req.params;
-    const zona = await this.service.update(Number(id), req.body);
+    const idNum = Number(req.params.id);
+    if (!req.params.id || isNaN(idNum)) {
+      return res.status(400).json({ message: 'Id de zona inválido' });
+    }
+    const zona = await this.service.update(idNum, req.body);
     res.json(zona);
   });
 

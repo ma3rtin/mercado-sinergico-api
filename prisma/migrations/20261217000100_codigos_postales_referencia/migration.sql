@@ -2,8 +2,8 @@
 -- Fuentes, alcance y casos sin CP: docs/codigos-postales-localidades.md (01/10/2026).
 -- Completar solamente localidades activas sin CP; preservar datos ya cargados e históricos.
 -- No modificar Direccion: el CP informado por el usuario puede diferir de la referencia.
-UPDATE `Localidad`
-SET `codigo_postal` = CASE `nombre`
+UPDATE "Localidad"
+SET "codigo_postal" = CASE "nombre"
   WHEN 'Avellaneda' THEN 1870
   WHEN 'Berazategui' THEN 1884
   WHEN 'Berisso' THEN 1923
@@ -41,6 +41,6 @@ SET `codigo_postal` = CASE `nombre`
   WHEN 'San Vicente' THEN 1865
   WHEN 'Villa Rosa' THEN 1631
   WHEN 'Zárate' THEN 2800
-  ELSE `codigo_postal`
+  ELSE "codigo_postal"
 END
-WHERE `activa` = true AND `codigo_postal` IS NULL;
+WHERE "activa" = true AND "codigo_postal" IS NULL;

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { DatosEncriptados, decodificarToken } from '../auth/jwt.js';
 import { prisma } from '../prisma/client.js';
+import { logger } from '../utils/logger.js';
 
 declare global {
   namespace Express {
@@ -17,7 +18,6 @@ export async function authMiddleware(
 ) {
   try {
     const authHeader = req.headers.authorization;
-    //console.log('🔎 Header recibido:', authHeader);
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       res.status(401).json({ message: 'Token no proporcionado' });
@@ -25,9 +25,7 @@ export async function authMiddleware(
     }
 
     const token = authHeader.split(' ')[1];
-    //console.log('🧩 Token a verificar:', token);
     const user = await decodificarToken(token);
-    //console.log('✅ Token decodificado:', user);
 
     const usuarioActual = await prisma.usuario.findUnique({
       where: { id: user.id },
@@ -46,8 +44,7 @@ export async function authMiddleware(
 
     next();
   } catch (error: unknown) {
-    const err = error as Error;
-    console.error('❌ Error al verificar token:', err.message);
+    logger.warn('auth.token_invalido', { error });
 
     res.status(401).json({ message: 'Token inválido o expirado' });
     return;
@@ -70,4 +67,39 @@ export function rolMiddleware(rolesPermitidos: string[]) {
 
     next();
   };
+}
+
+/**
+ * Autenticación opcional para endpoints públicos con comportamiento extendido
+ * para administradores: si hay un Bearer token válido y verificado, adjunta
+ * `req.user`; ante ausencia o invalidez del token continúa sin autenticar.
+ */
+export async function optionalAuthMiddleware(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+) {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      next();
+      return;
+    }
+
+    const token = authHeader.split(' ')[1];
+    const user = await decodificarToken(token);
+
+    const usuarioActual = await prisma.usuario.findUnique({
+      where: { id: user.id },
+      select: { emailVerificadoEn: true },
+    });
+
+    if (usuarioActual?.emailVerificadoEn) {
+      req.user = user;
+    }
+  } catch {
+    // Token inválido o expirado en ruta pública: continuar como anónimo.
+  }
+
+  next();
 }

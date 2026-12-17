@@ -6,7 +6,7 @@ import { PaqueteBaseDTO } from '../../dtos/paquete/paqueteBase.dto.js';
 import { SincronizarProductosDTO } from '../../dtos/paquete/sincronizarProductos.dto.js';
 import { ImagenService } from './../../services/imagen.service.js';
 import { procesarSubidaImagen } from '../../middlewares/uploadFiles.middleware.js';
-import { authMiddleware, rolMiddleware } from '../../middlewares/auth.middleware.js';
+import { authMiddleware, optionalAuthMiddleware, rolMiddleware } from '../../middlewares/auth.middleware.js';
 
 export const paqueteBaseRouter = Router();
 const paqueteService = new PaqueteBaseService();
@@ -16,7 +16,7 @@ const controller = new PaqueteController(paqueteService, imagenService);
 const soloAdmin = [authMiddleware, rolMiddleware(['Administrador'])];
 
 // ─── Consultas (públicas) ──────────────────────────────────────────────────────
-paqueteBaseRouter.get('/', controller.getAll.bind(controller));
+paqueteBaseRouter.get('/', optionalAuthMiddleware, controller.getAll.bind(controller));
 paqueteBaseRouter.get('/:id', controller.getById.bind(controller));
 paqueteBaseRouter.get('/:id/productos', controller.getProductosByPaquete.bind(controller));
 

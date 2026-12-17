@@ -1161,5 +1161,20 @@ describe("ProductoService", () => {
           "No se puede duplicar: ya existe una variante con ese SKU. Cambiá el SKU de la variante original antes de volver a duplicar.",
       });
     });
+
+    it("debería buscar productos por nombre de forma case-insensitive en PostgreSQL", async () => {
+      const { mockProductoFindMany } = require("../../../src/prisma/client").__mocks;
+      mockProductoFindMany.mockResolvedValue([]);
+
+      await service.getAll("iPhone");
+
+      expect(mockProductoFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            nombre: { contains: "iPhone", mode: "insensitive" },
+          }),
+        })
+      );
+    });
   });
 });

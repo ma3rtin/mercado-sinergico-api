@@ -7,6 +7,7 @@ import { ActualizarVarianteDTO } from '../dtos/variante/actualizarVariante.dto.j
 import { ActualizarVarianteBulkDTO } from '../dtos/variante/actualizarVarianteBulk.dto.js';
 import { ImagenService } from './imagen.service.js';
 import { generarVariantesEnTransaccion } from './variante-generacion.helper.js';
+import { logger } from '../utils/logger.js';
 
 export class VarianteService {
   private prisma = prisma;
@@ -75,9 +76,10 @@ export class VarianteService {
   public async generarVariantes(data: GenerarVariantesDTO) {
     const start = Date.now();
     const { productoId, opcionesDisponibles } = data;
-    console.log(
-      `[generarVariantes] Iniciando: productoId=${productoId}, opcionesDisponibles=${JSON.stringify(opcionesDisponibles)}`
-    );
+    logger.info('variantes.generacion.inicio', {
+      productoId,
+      cantidadCaracteristicas: Object.keys(opcionesDisponibles || {}).length,
+    });
 
     const producto = await this.prisma.producto.findUnique({
       where: { id_producto: productoId },
@@ -121,9 +123,11 @@ export class VarianteService {
       { timeout: 20000 }
     );
 
-    console.log(
-      `[generarVariantes] Total: ${Date.now() - start}ms (${variantesCreadas.length} variantes)`
-    );
+    logger.info('variantes.generacion.completada', {
+      productoId,
+      duracionMs: Date.now() - start,
+      cantidadVariantes: variantesCreadas.length,
+    });
 
     return {
       message: `${variantesCreadas.length} variantes generadas correctamente`,
@@ -156,12 +160,12 @@ export class VarianteService {
     if (variantes.length > 0) {
       const stockFragments = variantes
         .filter((v) => v.stockFisico !== undefined)
-        .map((v) => Prisma.sql`WHEN ${v.id} THEN ${v.stockFisico}`);
+        .map((v) => Prisma.sql`WHEN ${v.id} THEN CAST(${v.stockFisico} AS INTEGER)`);
 
       const query = Prisma.sql`
-        UPDATE ProductoVariante
-        SET stockFisico = CASE id ${Prisma.join(stockFragments, ' ')} ELSE stockFisico END
-        WHERE id IN (${Prisma.join(variantesIds)})
+        UPDATE "ProductoVariante"
+        SET "stockFisico" = CASE "id" ${Prisma.join(stockFragments, ' ')} ELSE "stockFisico" END
+        WHERE "id" IN (${Prisma.join(variantesIds)})
       `;
 
       try {
@@ -219,45 +223,45 @@ export class VarianteService {
 
     const skuFragments = variantes
       .filter((v) => v.sku !== undefined)
-      .map((v) => Prisma.sql`WHEN ${v.id} THEN ${v.sku}`);
+      .map((v) => Prisma.sql`WHEN ${v.id} THEN CAST(${v.sku} AS TEXT)`);
     if (skuFragments.length > 0) {
       clauses.push(
-        Prisma.sql`sku = CASE id ${Prisma.join(skuFragments, ' ')} ELSE sku END`
+        Prisma.sql`"sku" = CASE "id" ${Prisma.join(skuFragments, ' ')} ELSE "sku" END`
       );
     }
 
     const stockFragments = variantes
       .filter((v) => v.stockFisico !== undefined)
-      .map((v) => Prisma.sql`WHEN ${v.id} THEN ${v.stockFisico}`);
+      .map((v) => Prisma.sql`WHEN ${v.id} THEN CAST(${v.stockFisico} AS INTEGER)`);
     if (stockFragments.length > 0) {
       clauses.push(
-        Prisma.sql`stockFisico = CASE id ${Prisma.join(stockFragments, ' ')} ELSE stockFisico END`
+        Prisma.sql`"stockFisico" = CASE "id" ${Prisma.join(stockFragments, ' ')} ELSE "stockFisico" END`
       );
     }
 
     const precioFragments = variantes
       .filter((v) => v.precioExtra !== undefined)
-      .map((v) => Prisma.sql`WHEN ${v.id} THEN ${v.precioExtra}`);
+      .map((v) => Prisma.sql`WHEN ${v.id} THEN CAST(${v.precioExtra} AS DOUBLE PRECISION)`);
     if (precioFragments.length > 0) {
       clauses.push(
-        Prisma.sql`precioExtra = CASE id ${Prisma.join(precioFragments, ' ')} ELSE precioExtra END`
+        Prisma.sql`"precioExtra" = CASE "id" ${Prisma.join(precioFragments, ' ')} ELSE "precioExtra" END`
       );
     }
 
     const activoFragments = variantes
       .filter((v) => v.activo !== undefined)
-      .map((v) => Prisma.sql`WHEN ${v.id} THEN ${v.activo}`);
+      .map((v) => Prisma.sql`WHEN ${v.id} THEN CAST(${v.activo} AS BOOLEAN)`);
     if (activoFragments.length > 0) {
       clauses.push(
-        Prisma.sql`activo = CASE id ${Prisma.join(activoFragments, ' ')} ELSE activo END`
+        Prisma.sql`"activo" = CASE "id" ${Prisma.join(activoFragments, ' ')} ELSE "activo" END`
       );
     }
 
     if (clauses.length > 0) {
       const query = Prisma.sql`
-        UPDATE ProductoVariante
+        UPDATE "ProductoVariante"
         SET ${Prisma.join(clauses, ', ')}
-        WHERE id IN (${Prisma.join(variantesIds)})
+        WHERE "id" IN (${Prisma.join(variantesIds)})
       `;
 
       try {

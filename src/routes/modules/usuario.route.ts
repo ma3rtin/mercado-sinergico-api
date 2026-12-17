@@ -11,7 +11,6 @@ import { firebaseAuthMiddleware } from '../../middlewares/firebaseAuth.middlewar
 import { UsuarioUpdateDTO } from '../../dtos/usuario/usuarioUpdate.dto.js';
 import { procesarSubidaImagen } from './../../middlewares/uploadFiles.middleware.js';
 import { ImagenService } from '../../services/imagen.service.js';
-import multer from 'multer';
 import { VerificarEmailDTO } from '../../dtos/usuario/verificarEmail.dto.js';
 import { ReenviarVerificacionEmailDTO } from '../../dtos/usuario/reenviarVerificacionEmail.dto.js';
 
@@ -31,14 +30,13 @@ const limiteReenvioVerificacion = rateLimit({
   message: { error: 'Demasiados reenvíos. Intentá de nuevo en 15 minutos.' },
 });
 
-const upload = multer();
 const usuarioService = new UsuarioService();
 const imagenService = new ImagenService();
 const usuarioController = new UsuarioController(usuarioService, imagenService);
 export const usuarioRouter = Router();
 
 usuarioRouter.get('/me', authMiddleware, usuarioController.obtenerUsuario);
-usuarioRouter.patch('/me', authMiddleware, upload.single('imagen'), validarDto(UsuarioUpdateDTO), usuarioController.actualizarUsuario);
+usuarioRouter.patch('/me', authMiddleware, procesarSubidaImagen('imagen'), validarDto(UsuarioUpdateDTO), usuarioController.actualizarUsuario);
 usuarioRouter.post('/registrar', limiteAuth, validarDto(UsuarioDTO), usuarioController.registrar.bind(usuarioController));
 usuarioRouter.post('/verificar-email', limiteAuth, validarDto(VerificarEmailDTO), usuarioController.verificarEmail);
 usuarioRouter.post('/reenviar-verificacion', limiteReenvioVerificacion, validarDto(ReenviarVerificacionEmailDTO), usuarioController.reenviarVerificacionEmail);

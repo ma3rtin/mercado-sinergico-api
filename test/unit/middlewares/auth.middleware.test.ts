@@ -1,4 +1,4 @@
-import { authMiddleware } from '../../../src/middlewares/auth.middleware';
+import { authMiddleware, optionalAuthMiddleware } from '../../../src/middlewares/auth.middleware';
 
 jest.mock('../../../src/prisma/client', () => {
   const mockUsuarioFindUnique = jest.fn();
@@ -83,5 +83,64 @@ describe('authMiddleware', () => {
     expect(req.user).toEqual(userPayload);
     expect(next).toHaveBeenCalledTimes(1);
     expect(statusMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('optionalAuthMiddleware', () => {
+  let req: any;
+  let res: any;
+  let next: jest.Mock;
+  let mocks: ReturnType<typeof require>['__mocks'];
+  const { decodificarToken } = require('../../../src/auth/jwt');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    res = { status: jest.fn().mockReturnThis() } as any;
+    next = jest.fn();
+    mocks = require('../../../src/prisma/client').__mocks;
+  });
+
+  it('continúa sin req.user cuando no hay header Authorization', async () => {
+    req = { headers: {} };
+
+    await optionalAuthMiddleware(req, res, next);
+
+    expect(req.user).toBeUndefined();
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('continúa sin req.user cuando el token es inválido', async () => {
+    req = { headers: { authorization: 'Bearer invalido' } };
+    decodificarToken.mockRejectedValueOnce(new Error('invalid'));
+
+    await optionalAuthMiddleware(req, res, next);
+
+    expect(req.user).toBeUndefined();
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('no adjunta req.user si el email no está verificado', async () => {
+    req = { headers: { authorization: 'Bearer token-valido' } };
+    decodificarToken.mockResolvedValueOnce({ id: 5, email: 'a@b.com', rol: 'Administrador' });
+    mocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: null });
+
+    await optionalAuthMiddleware(req, res, next);
+
+    expect(req.user).toBeUndefined();
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('adjunta req.user si el token es válido y el email está verificado', async () => {
+    req = { headers: { authorization: 'Bearer token-valido' } };
+    const payload = { id: 1, email: 'admin@test.com', rol: 'Administrador' };
+    decodificarToken.mockResolvedValueOnce(payload);
+    mocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date() });
+
+    await optionalAuthMiddleware(req, res, next);
+
+    expect(req.user).toEqual(payload);
+    expect(next).toHaveBeenCalledTimes(1);
   });
 });
