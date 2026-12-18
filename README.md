@@ -32,10 +32,16 @@ Copiar `.env.example` a `.env` y reemplazar los placeholders por credenciales **
 
 Los placeholders pasan la validación de arranque, así que un valor sin reemplazar no frena el servidor: falla recién al usar ese servicio.
 
-### 4. Ejecutar migraciones de Prisma
+### 4. Base de datos PostgreSQL, migraciones y seed
+Podés usar un PostgreSQL local (`docker compose up -d`) o una base de desarrollo en Supabase (configurando `DATABASE_URL` con Transaction Pooler `:6543` y `DIRECT_URL` con Session Pooler `:5432`).
+
 ```bash
-npx prisma migrate dev
+npx prisma migrate deploy
+npm run seed
 ```
+
+- `npm run seed` carga de forma idempotente los **datos de referencia** (roles, estados, zonas, localidades, categorías y marcas base).
+- `npm run seed:demo` *(sólo desarrollo/local)* carga además usuarios, productos y paquetes de prueba iniciales.
 
 ### 5. Iniciar el servidor
 ```bash

@@ -76,8 +76,13 @@ export class UsuarioService {
     }
   }
 
+  private normalizarEmail(email: string): string {
+    return email.trim().toLowerCase();
+  }
+
   public async registrar(usuario: UsuarioDTO): Promise<Usuario> {
-    const { email, contraseña, nombre, telefono, fecha_nac } = usuario;
+    const { contraseña, nombre, telefono, fecha_nac } = usuario;
+    const email = this.normalizarEmail(usuario.email);
 
     const usuarioExistente = await this.buscarPorEmail(email);
     if (usuarioExistente) {
@@ -159,9 +164,9 @@ export class UsuarioService {
       const localidad = await tx.localidad.findUnique({
         where: { id_localidad: direccion.localidad_id },
       });
-      if (!localidad) {
+      if (!localidad?.activa) {
         throw new CustomError(
-          'Localidad no encontrada en la base de datos',
+          'Seleccioná una localidad vigente del catálogo',
           404
         );
       }
@@ -187,7 +192,7 @@ export class UsuarioService {
     email: string
   ): Promise<(Usuario & { rol: { nombre: string } }) | null> {
     return await this.prismaClient.usuario.findUnique({
-      where: { email },
+      where: { email: this.normalizarEmail(email) },
       include: { rol: { select: { nombre: true } } },
     });
   }
@@ -253,14 +258,19 @@ export class UsuarioService {
       contraseñaHash = await cifrarContraseña(contraseña);
     }
 
+    const emailNormalizado = email ? this.normalizarEmail(email) : undefined;
+
     let emailCambiando = false;
-    if (email) {
+    if (emailNormalizado) {
       const usuarioActual = await this.prismaClient.usuario.findUnique({
         where: { id: userId },
         select: { email: true, contraseña: true },
       });
 
-      if (usuarioActual && email !== usuarioActual.email) {
+      if (
+        usuarioActual &&
+        emailNormalizado !== this.normalizarEmail(usuarioActual.email)
+      ) {
         if (!usuarioActual.contraseña) {
           throw new CustomError('Tu cuenta usa Google para iniciar sesión, no podés cambiar el email manualmente', 400);
         }
@@ -276,6 +286,14 @@ export class UsuarioService {
     }
 
     const localidadIdNum = localidad_id ? Number(localidad_id) : undefined;
+    if (localidadIdNum !== undefined) {
+      const localidad = await this.prismaClient.localidad.findUnique({
+        where: { id_localidad: localidadIdNum },
+      });
+      if (!localidad?.activa) {
+        throw new CustomError('Seleccioná una localidad vigente del catálogo', 400);
+      }
+    }
     const numeroNum = numero ? Number(numero) : undefined;
     const pisoNum = piso ? Number(piso) : undefined;
     const cpNum = cp ? Number(cp) : undefined;
@@ -283,7 +301,7 @@ export class UsuarioService {
     const usuario = await this.prismaClient.usuario.update({
       where: { id: userId },
       data: {
-        email: email ?? undefined,
+        email: emailNormalizado ?? undefined,
         nombre: nombre ?? undefined,
         telefono: telefono ?? undefined,
         fecha_nac: fecha_nac ? new Date(fecha_nac) : undefined,
@@ -383,7 +401,7 @@ export class UsuarioService {
 
   public async reenviarVerificacionEmail(email: string): Promise<void> {
     const usuario = await this.prismaClient.usuario.findUnique({
-      where: { email },
+      where: { email: this.normalizarEmail(email) },
       select: { id: true, email: true, nombre: true, emailVerificadoEn: true },
     });
 
@@ -415,7 +433,9 @@ export class UsuarioService {
       );
     }
 
-    let usuario = await this.buscarPorEmail(email);
+    const emailNormalizado = this.normalizarEmail(email);
+
+    let usuario = await this.buscarPorEmail(emailNormalizado);
 
     if (!usuario) {
       // Subir imagen de Firebase o generar avatar por defecto
@@ -437,7 +457,7 @@ export class UsuarioService {
 
       usuario = await this.prismaClient.usuario.create({
         data: {
-          email,
+          email: emailNormalizado,
           nombre: name || 'Usuario Firebase',
           contraseña: '', // No se usa para Firebase
           telefono: '',

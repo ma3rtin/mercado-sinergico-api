@@ -61,9 +61,6 @@ export class ProductoController {
     const marcas = req.query.marcas
       ? (req.query.marcas as string).split(',').map(parseEnteroPositivo).filter((n): n is number => n !== null)
       : undefined;
-    const zonas = req.query.zonas
-      ? (req.query.zonas as string).split(',').map(parseEnteroPositivo).filter((n): n is number => n !== null)
-      : undefined;
     const precioMin = req.query.precioMin !== undefined ? parsePrecio(req.query.precioMin) ?? undefined : undefined;
     const precioMax = req.query.precioMax !== undefined ? parsePrecio(req.query.precioMax) ?? undefined : undefined;
     // Un orden desconocido cae al default en vez de responder 400: es un
@@ -82,7 +79,6 @@ export class ProductoController {
       marcas,
       precioMin,
       precioMax,
-      zonas,
       orden
     );
 
@@ -93,8 +89,7 @@ export class ProductoController {
         categorias,
         marcas,
         precioMin,
-        precioMax,
-        zonas
+        precioMax
       );
       res.setHeader('X-Total-Count', total);
       res.setHeader('Access-Control-Expose-Headers', 'X-Total-Count');

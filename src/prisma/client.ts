@@ -1,57 +1,69 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
-import { logger } from '../utils/logger.js';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Pool, type PoolConfig } from 'pg';
 
-const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
+const globalForPrisma = globalThis as unknown as {
+  prisma?: PrismaClient;
+  pgPool?: Pool;
+};
 
-let prismaInstance: PrismaClient | null = globalForPrisma.prisma || null;
+function buildPoolConfig(databaseUrl: string): PoolConfig {
+  const url = new URL(databaseUrl);
+  const isLocalHost =
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1' ||
+    url.hostname === '::1';
+  const sslMode = url.searchParams.get('sslmode')?.toLowerCase();
+
+  // Quitar parámetros que pg interpreta distinto o que sólo aplica Prisma/PgBouncer
+  url.searchParams.delete('sslmode');
+  url.searchParams.delete('pgbouncer');
+  url.searchParams.delete('connection_limit');
+
+  const poolConfig: PoolConfig = {
+    connectionString: url.toString(),
+    // Pool acotado para Supabase Supavisor (Transaction pooler :6543) y Northflank free tier
+    max: Number(process.env.PG_POOL_MAX ?? 10),
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 20_000,
+  };
+
+  if (sslMode === 'disable') {
+    poolConfig.ssl = false;
+  } else if (!isLocalHost || (sslMode && sslMode !== 'prefer')) {
+    // Supabase exige TLS en conexiones remotas; Supavisor usa cadena gestionada
+    poolConfig.ssl = { rejectUnauthorized: false };
+  }
+
+  return poolConfig;
+}
+
+let prismaInstance: PrismaClient | null = globalForPrisma.prisma ?? null;
 
 if (!prismaInstance) {
-  try {
-    // Si DATABASE_URL está presente, armar el adapter con pool tuneado.
-    if (process.env.DATABASE_URL) {
-      const url = new URL(process.env.DATABASE_URL);
-      const database = url.pathname ? url.pathname.replace(/^\//, '') : undefined;
-      // pingTimeout es soportado por mariadb 3.x en runtime pero no está
-      // declarado en PoolConfig, por eso se extiende el tipo acá.
-      const configObj: ConstructorParameters<typeof PrismaMariaDb>[0] & {
-        pingTimeout?: number;
-      } = {
-        host: url.hostname,
-        port: url.port ? Number(url.port) : 3306,
-        user: url.username,
-        password: url.password,
-        database,
-        // pool tuning
-        // minimumIdle: 1 => pool perezoso; el default de mariadb es
-        // minimumIdle = connectionLimit, que llenaba 20 conexiones idle
-        // serialmente (1.4s c/u) y las reponía al instante con idleTimeout corto.
-        connectionLimit: 10,
-        minimumIdle: 1,
-        connectTimeout: 20000,
-        acquireTimeout: 30000,
-        // El ping de validación de conexiones idle usa pingTimeout con
-        // default 250ms, pero la latencia real a Aiven es ~360ms: el
-        // ping destruía conexiones sanas y el pool creaba una nueva
-        // (~1.4s) en cada primera query. Con 2000ms el ping responde.
-        pingTimeout: 2000,
-        // Si la conexión se reutilizó hace < 2000ms se entrega sin
-        // ping (default 500ms), evitando el round-trip de validación
-        // y acercando la primera query a ~350-400ms.
-        minDelayValidation: 2000,
-      };
-
-      const factoryOptions = { database };
-      const adapterInstance = new PrismaMariaDb(configObj, factoryOptions);
-
-      prismaInstance = new PrismaClient({ adapter: adapterInstance });
-    } else {
-      prismaInstance = new PrismaClient({});
+  const databaseUrl = process.env.DATABASE_URL;
+  if (databaseUrl) {
+    try {
+      const pool = globalForPrisma.pgPool ?? new Pool(buildPoolConfig(databaseUrl));
+      if (process.env.NODE_ENV !== 'production') {
+        globalForPrisma.pgPool = pool;
+      }
+      const adapter = new PrismaPg(pool);
+      prismaInstance = new PrismaClient({ adapter });
+    } catch (ex) {
+      console.error('Error instantiating PrismaPg adapter:', ex);
+      prismaInstance = new PrismaClient({
+        adapter: new PrismaPg({ connectionString: databaseUrl }),
+      });
     }
-  } catch (ex) {
-    logger.error('prisma.adapter_error', { error: ex });
-    prismaInstance = new PrismaClient({});
+  } else {
+    // Fallback para entornos de test unitarios sin DATABASE_URL (Prisma mockeado)
+    prismaInstance = new PrismaClient({
+      adapter: new PrismaPg({
+        connectionString: 'postgresql://dummy:dummy@127.0.0.1:5432/dummy',
+      }),
+    });
   }
 }
 

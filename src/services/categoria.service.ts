@@ -21,9 +21,17 @@ export class CategoriaService {
       throw new CustomError('El nombre de la categoría es obligatorio', 400);
     }
 
+    const nombreLimpio = nombre.trim();
+    const existente = await this.client.categoria.findFirst({
+      where: { nombre: { equals: nombreLimpio, mode: 'insensitive' } },
+    });
+    if (existente) {
+      throw new CustomError('La categoría ya existe', 400);
+    }
+
     try {
       return await this.client.categoria.create({
-        data: { nombre: nombre.trim() },
+        data: { nombre: nombreLimpio },
       });
     } catch (error: unknown) {
       const err = error as { code?: string };
@@ -43,10 +51,21 @@ export class CategoriaService {
       throw new CustomError('El nombre de la categoría es obligatorio', 400);
     }
 
+    const nombreLimpio = nombre.trim();
+    const duplicada = await this.client.categoria.findFirst({
+      where: {
+        nombre: { equals: nombreLimpio, mode: 'insensitive' },
+        NOT: { id_categoria: id },
+      },
+    });
+    if (duplicada) {
+      throw new CustomError('La categoría ya existe', 400);
+    }
+
     try {
       return await this.client.categoria.update({
         where: { id_categoria: id },
-        data: { nombre: nombre.trim() },
+        data: { nombre: nombreLimpio },
       });
     } catch (error: unknown) {
       const err = error as { code?: string };

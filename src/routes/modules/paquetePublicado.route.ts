@@ -22,7 +22,6 @@ paquetePublicadoRouter.get('/admin/:id', ...soloAdmin, controller.getByIdAdmin.b
 paquetePublicadoRouter.get('/', optionalAuthMiddleware, controller.getAll.bind(controller));
 paquetePublicadoRouter.get('/por-cerrarse', controller.getPorCerrarse.bind(controller));
 paquetePublicadoRouter.get('/relacionados/:id', controller.getRelacionados.bind(controller));
-paquetePublicadoRouter.get('/zona', optionalAuthMiddleware, controller.getByLocation.bind(controller));
 paquetePublicadoRouter.get('/producto/:id', controller.getByProductId.bind(controller));
 paquetePublicadoRouter.get('/:id', optionalAuthMiddleware, controller.getById.bind(controller));
 

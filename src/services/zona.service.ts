@@ -6,26 +6,27 @@ export class ZonaService {
   private prisma = prisma;
   async getAll() {
     return this.prisma.zona.findMany({
-      include: { localidades: true, paquetes: true },
+      include: { localidades: true },
     });
   }
 
   async getById(id: number) {
     return this.prisma.zona.findUnique({
       where: { id_zona: id },
-      include: { localidades: true, paquetes: true },
+      include: { localidades: true },
     });
   }
 
   async create(zonaDto: ZonaDTO) {
-    const exists = await this.prisma.zona.findUnique({
-      where: { nombre: zonaDto.nombre },
+    const nombreLimpio = zonaDto.nombre.trim();
+    const exists = await this.prisma.zona.findFirst({
+      where: { nombre: { equals: nombreLimpio, mode: 'insensitive' } },
     });
     if (exists) throw new CustomError('La zona ya existe', 409);
 
     const zona = await this.prisma.zona.create({
       data: {
-        nombre: zonaDto.nombre,
+        nombre: nombreLimpio,
         localidades: {
           create: zonaDto.localidades.map((localidadId) => ({
             localidadId,
@@ -42,10 +43,11 @@ export class ZonaService {
     const zona = await this.prisma.zona.findUnique({ where: { id_zona: id } });
     if (!zona) throw new CustomError('Zona con id ' + id + ' no encontrada', 404);
 
-    // Validación: si cambia nombre, que no se repita
-    if (data.nombre) {
-      const duplicate = await this.prisma.zona.findUnique({
-        where: { nombre: data.nombre },
+    // Validación: si cambia nombre, que no se repita (case-insensitive en PostgreSQL)
+    const nombreLimpio = data.nombre !== undefined ? data.nombre.trim() : undefined;
+    if (nombreLimpio) {
+      const duplicate = await this.prisma.zona.findFirst({
+        where: { nombre: { equals: nombreLimpio, mode: 'insensitive' } },
       });
       if (duplicate && duplicate.id_zona !== id) {
         throw new CustomError('Ya existe otra zona con ese nombre', 409);
@@ -55,7 +57,7 @@ export class ZonaService {
     return this.prisma.zona.update({
       where: { id_zona: id },
       data: {
-        ...(data.nombre !== undefined && { nombre: data.nombre }),
+        ...(nombreLimpio !== undefined && { nombre: nombreLimpio }),
         ...(Array.isArray(data.localidades) && {
           localidades: {
             deleteMany: {},

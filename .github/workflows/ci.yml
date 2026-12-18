@@ -9,8 +9,23 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mercado_sinergico_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/mercado_sinergico_ci
+      DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/mercado_sinergico_ci
 
     steps:
       - name: Checkout
@@ -33,17 +48,16 @@ jobs:
       - name: Audit DB Migrations
         run: node scripts/audit-migrations.js
 
-      - name: Generate Prisma client (use fallback if no DATABASE_URL)
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Verify PostgreSQL migrations, drift and idempotent seed
         run: |
-          if [ -z "${DATABASE_URL}" ]; then
-            echo "DATABASE_URL is not set — using fallback for 'prisma generate'"
-            export DATABASE_URL="mysql://dummy:dummy@127.0.0.1:3306/dummy"
-          else
-            echo "DATABASE_URL is set — using secret for 'prisma generate'"
-          fi
-          npx prisma generate
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          npx prisma migrate deploy
+          npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+          npx prisma db seed
+          npx prisma db seed
+          npm run seed:demo
 
       - name: Run lint
         run: npm run lint

@@ -46,7 +46,6 @@ function filaConCompradores() {
     id_paquete_publicado: 5,
     nombre: 'Paquete de prueba',
     archivado: false,
-    zonaId: 1,
     estadoId: 1,
     tipo: 'POR_DEFINIR',
     cant_productos: 10,
@@ -56,7 +55,6 @@ function filaConCompradores() {
     descuento: 0,
     fecha_fin: new Date(Date.now() + 86_400_000).toISOString(),
     paqueteBase: { tipo: 'TIPO_A', categoria_id: 1, marca: { nombre: 'Marca' }, categoria: { nombre: 'Cat' }, productos: [] },
-    zona: { id_zona: 1, nombre: 'Zona 1' },
     estado: { id_estado: 1, nombre: 'Activo' },
     pedidos: [
       {
@@ -88,7 +86,6 @@ describe('Contrato público de paquetes publicados', () => {
     jest.clearAllMocks();
     prismaMocks.mockPaqueteFindMany.mockImplementation(async () => [filaConCompradores()]);
     prismaMocks.mockPaqueteFindUnique.mockImplementation(async () => filaConCompradores());
-    prismaMocks.mockLocalidadFindUnique.mockResolvedValue({ zonas: [{ id: 1, localidadId: 3, zonaId: 1 }] });
   });
 
   it.each([
@@ -97,7 +94,6 @@ describe('Contrato público de paquetes publicados', () => {
     ['por cerrarse', '/api/paquetes-publicados/por-cerrarse'],
     ['relacionados', '/api/paquetes-publicados/relacionados/5'],
     ['por producto', '/api/paquetes-publicados/producto/42'],
-    ['por zona', '/api/paquetes-publicados/zona?localidadId=3'],
   ])('sin token, %s no expone datos de compradores', async (_nombre, ruta) => {
     const res = await request(app).get(ruta);
 
