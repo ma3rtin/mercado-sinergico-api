@@ -71,7 +71,6 @@ describe('Rutas de Paquetes Publicados - Separación Público/Admin y Filtros', 
       undefined,
       undefined,
       undefined,
-      undefined,
       false,
       false
     );
@@ -90,7 +89,7 @@ describe('Rutas de Paquetes Publicados - Separación Público/Admin y Filtros', 
       .set('Authorization', 'Bearer token-user');
 
     expect(res.status).toBe(200);
-    expect(mockGetAll.mock.calls[0][10]).toBe(false);
+    expect(mockGetAll.mock.calls[0][9]).toBe(false);
   });
 
   it('GET / con token Administrador llama a getAll con esAdmin = true', async () => {
@@ -107,8 +106,8 @@ describe('Rutas de Paquetes Publicados - Separación Público/Admin y Filtros', 
 
     expect(res.status).toBe(200);
     expect(mockGetAll.mock.calls[0][2]).toBe(true);
+    expect(mockGetAll.mock.calls[0][8]).toBe(true);
     expect(mockGetAll.mock.calls[0][9]).toBe(true);
-    expect(mockGetAll.mock.calls[0][10]).toBe(true);
   });
 
   it('GET / rechaza con 403 si un usuario no admin pide includeArchived=true', async () => {

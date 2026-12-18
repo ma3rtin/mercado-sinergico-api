@@ -127,7 +127,6 @@ describe("PaquetePublicadoController", () => {
         undefined,
         undefined,
         undefined,
-        undefined,
         false,
         false
       );
@@ -147,7 +146,6 @@ describe("PaquetePublicadoController", () => {
         undefined,
         undefined,
         true,
-        undefined,
         undefined,
         undefined,
         undefined,

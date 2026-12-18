@@ -17,7 +17,6 @@ jest.mock("../../../src/prisma/client", () => {
   const mockUsuarioFindUnique = jest.fn();
   const mockPaqueteBaseFindUnique = jest.fn();
   const mockPaqueteBaseUpdate = jest.fn();
-  const mockZonaFindUnique = jest.fn();
   const mockPedidoFindMany = jest.fn();
 
   return {
@@ -38,7 +37,6 @@ jest.mock("../../../src/prisma/client", () => {
           localidad: { findUnique: mockLocalidadFindUnique },
           usuario: { findUnique: mockUsuarioFindUnique },
           paqueteBase: { findUnique: mockPaqueteBaseFindUnique, update: mockPaqueteBaseUpdate },
-          zona: { findUnique: mockZonaFindUnique },
         };
         return callback(tx);
       }),
@@ -53,7 +51,6 @@ jest.mock("../../../src/prisma/client", () => {
       localidad: { findUnique: mockLocalidadFindUnique },
       usuario: { findUnique: mockUsuarioFindUnique },
       paqueteBase: { findUnique: mockPaqueteBaseFindUnique, update: mockPaqueteBaseUpdate },
-      zona: { findUnique: mockZonaFindUnique },
       pedido: { findMany: mockPedidoFindMany },
     },
     __mocks: {
@@ -69,7 +66,6 @@ jest.mock("../../../src/prisma/client", () => {
       mockUsuarioFindUnique,
       mockPaqueteBaseFindUnique,
       mockPaqueteBaseUpdate,
-      mockZonaFindUnique,
       mockPedidoFindMany,
     },
   };
@@ -94,7 +90,6 @@ describe("PaquetePublicadoService", () => {
       mockUsuarioFindUnique,
       mockPaqueteBaseFindUnique,
       mockPaqueteBaseUpdate,
-      mockZonaFindUnique,
       mockPedidoFindMany,
     } = require("../../../src/prisma/client").__mocks;
 
@@ -109,7 +104,6 @@ describe("PaquetePublicadoService", () => {
     mockUsuarioFindUnique.mockResolvedValue(null);
     mockPaqueteBaseFindUnique.mockResolvedValue({ id_paquete_base: 1, nombre: "Base", archivado: false, productos: [] });
     mockPaqueteBaseUpdate.mockResolvedValue({});
-    mockZonaFindUnique.mockResolvedValue({ id_zona: 1, nombre: "Zona 1" });
     mockPedidoFindMany.mockResolvedValue([]);
   });
 
@@ -131,7 +125,7 @@ describe("PaquetePublicadoService", () => {
       );
     });
 
-    it("debería mostrar sólo paquetes Activos aunque no se filtre por zona", async () => {
+    it("debería mostrar sólo paquetes Activos en el listado público", async () => {
       const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
       await service.getAll();
       expect(mockPaquetePublicadoFindMany).toHaveBeenCalledWith(
@@ -143,7 +137,7 @@ describe("PaquetePublicadoService", () => {
       );
     });
 
-    it("debería excluir los paquetes vencidos aunque no se filtre por zona", async () => {
+    it("debería excluir los paquetes vencidos en el listado público", async () => {
       jest.useFakeTimers();
       const ahora = new Date("2026-08-28T10:00:00.000Z");
       jest.setSystemTime(ahora);
@@ -157,24 +151,10 @@ describe("PaquetePublicadoService", () => {
       jest.useRealTimers();
     });
 
-    it("debería aplicar el mismo filtro con y sin zona", async () => {
-      const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
-
-      await service.getAll();
-      const sinZona = mockPaquetePublicadoFindMany.mock.calls[0][0].where;
-
-      mockPaquetePublicadoFindMany.mockClear();
-      await service.getAll(undefined, undefined, false, undefined, undefined, [4]);
-      const conZona = mockPaquetePublicadoFindMany.mock.calls[0][0].where;
-
-      expect(sinZona.estadoId).toBe(conZona.estadoId);
-      expect(Object.keys(sinZona.fecha_fin)).toEqual(Object.keys(conZona.fecha_fin));
-    });
-
     it("debería devolver los paquetes cerrados cuando se piden con incluirCerrados", async () => {
       const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
       await service.getAll(
-        undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, true
+        undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, true
       );
 
       const { where } = mockPaquetePublicadoFindMany.mock.calls[0][0];
@@ -186,7 +166,7 @@ describe("PaquetePublicadoService", () => {
 
     it("countAll debería contar igual que getAll cuando se piden los cerrados", async () => {
       const { mockPaquetePublicadoCount } = require("../../../src/prisma/client").__mocks;
-      await service.countAll(false, undefined, undefined, undefined, undefined, undefined, true);
+      await service.countAll(false, undefined, undefined, undefined, undefined, true);
 
       const { where } = mockPaquetePublicadoCount.mock.calls[0][0];
       expect(where.estadoId).toBeUndefined();
@@ -217,7 +197,7 @@ describe("PaquetePublicadoService", () => {
       ["mas-participantes", { cant_usuarios_registrados: "desc" }],
     ])("traduce el orden '%s' a la cláusula de prisma correcta", async (orden, esperado) => {
       const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
-      await service.getAll(undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, orden as string);
+      await service.getAll(undefined, undefined, false, undefined, undefined, undefined, undefined, orden as string);
       expect(mockPaquetePublicadoFindMany).toHaveBeenCalledWith(
         expect.objectContaining({
           orderBy: [esperado, { id_paquete_publicado: "desc" }],
@@ -227,7 +207,7 @@ describe("PaquetePublicadoService", () => {
 
     it("cae al orden por defecto si el valor es desconocido", async () => {
       const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
-      await service.getAll(undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, "no-existe");
+      await service.getAll(undefined, undefined, false, undefined, undefined, undefined, undefined, "no-existe");
       expect(mockPaquetePublicadoFindMany).toHaveBeenCalledWith(
         expect.objectContaining({ orderBy: [{ id_paquete_publicado: "desc" }] })
       );
@@ -256,9 +236,9 @@ describe("PaquetePublicadoService", () => {
       );
     });
 
-    it("debería aplicar filtros de categorías, marcas, zonas, tipos de paquetes y estados en paquetes", async () => {
+    it("debería aplicar filtros de categorías, marcas, tipos de paquetes y estados en paquetes", async () => {
       const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
-      await service.getAll(0, 10, false, [1, 2], [3], [4], ["SINERGICO"], ["por-cerrar"]);
+      await service.getAll(0, 10, false, [1, 2], [3], ["SINERGICO"], ["por-cerrar"]);
       expect(mockPaquetePublicadoFindMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
@@ -266,7 +246,6 @@ describe("PaquetePublicadoService", () => {
               categoria_id: { in: [1, 2] },
               marcaId: { in: [3] },
             }),
-            zonaId: { in: [4] },
             tipo: { in: ["SINERGICO"] },
           }),
         })
@@ -288,7 +267,7 @@ describe("PaquetePublicadoService", () => {
       const whereDe = async (estados: string[]) => {
         const { mockPaquetePublicadoFindMany } = require("../../../src/prisma/client").__mocks;
         await service.getAll(
-          undefined, undefined, false, undefined, undefined, undefined, undefined, estados
+          undefined, undefined, false, undefined, undefined, undefined, estados
         );
         return mockPaquetePublicadoFindMany.mock.calls[0][0].where;
       };
@@ -308,7 +287,7 @@ describe("PaquetePublicadoService", () => {
   describe("countAll", () => {
     it("debería llamar a prisma.paquetePublicado.count con los filtros de paquetes correspondientes", async () => {
       const { mockPaquetePublicadoCount } = require("../../../src/prisma/client").__mocks;
-      await service.countAll(false, [1, 2], [3], [4], ["SINERGICO"], ["por-cerrar"]);
+      await service.countAll(false, [1, 2], [3], ["SINERGICO"], ["por-cerrar"]);
       expect(mockPaquetePublicadoCount).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
@@ -317,7 +296,6 @@ describe("PaquetePublicadoService", () => {
               categoria_id: { in: [1, 2] },
               marcaId: { in: [3] },
             }),
-            zonaId: { in: [4] },
             tipo: { in: ["SINERGICO"] },
           }),
         })
@@ -397,7 +375,7 @@ describe("PaquetePublicadoService", () => {
       ]);
 
       const [pub] = await service.getAll(
-        undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, false, false
+        undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, false, false
       );
       expect(pub.cant_usuarios_registrados).toBe(1);
       expect(pub.cant_productos_reservados).toBe(2);
@@ -405,7 +383,7 @@ describe("PaquetePublicadoService", () => {
       expect((pub as any).monto_total).toBeUndefined();
 
       const [adm] = await service.getAll(
-        undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, false, true
+        undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, false, true
       );
       expect((adm as any).pedidos).toHaveLength(1);
       expect((adm as any).monto_total).toBe(900);
@@ -465,7 +443,6 @@ describe("PaquetePublicadoService", () => {
 
       const dto = {
         nombre: "Test Publicado",
-        zonaId: 1,
         paqueteBaseId: 1,
         cant_productos: 10,
         fecha_inicio: "2026-06-20",
@@ -478,7 +455,6 @@ describe("PaquetePublicadoService", () => {
 
     const dtoValido = {
       nombre: "Test Publicado",
-      zonaId: 1,
       paqueteBaseId: 1,
       cant_productos: 10,
       fecha_inicio: "2026-06-20",
@@ -954,11 +930,10 @@ describe("PaquetePublicadoService", () => {
         require("../../../src/prisma/client").__mocks;
       mockPaquetePublicadoFindUnique.mockResolvedValue({
         id_paquete_publicado: 1,
-        zonaId: 1,
         paqueteBase: { categoria_id: 2 },
       });
       mockPaquetePublicadoFindMany.mockResolvedValue([
-        { id_paquete_publicado: 2, zonaId: 1, cant_usuarios_registrados: 5, cant_productos: 10 },
+        { id_paquete_publicado: 2, cant_usuarios_registrados: 5, cant_productos: 10 },
       ]);
 
       await service.getRelacionados(1);
@@ -972,7 +947,6 @@ describe("PaquetePublicadoService", () => {
     const mockPaqueteReportes = {
       id_paquete_publicado: 5,
       paqueteBase: { nombre: "Pack Enérgico" },
-      zona: { nombre: "CABA" },
       pedidos: [
         {
           id_pedido: 1,

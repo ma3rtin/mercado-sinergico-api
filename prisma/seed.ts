@@ -140,63 +140,91 @@ export async function seedReferencia(prisma: PrismaClient): Promise<void> {
   }
 
   // 5. Zonas
-  const zonaIdPorNombre = new Map<string, number>();
   for (const nombre of ZONAS_REFERENCIA) {
-    const zona = await prisma.zona.upsert({
+    await prisma.zona.upsert({
       where: { nombre },
       update: {},
       create: { nombre },
     });
-    zonaIdPorNombre.set(zona.nombre, zona.id_zona);
   }
 
-  // 6. Localidades (batch idempotente por nombre + codigo_postal)
+  // 6. Localidades vigentes (47 entradas; idempotente sin pisar CP ya cargados ni históricos)
   const localidadesExistentes = await prisma.localidad.findMany({
-    select: { id_localidad: true, nombre: true, codigo_postal: true },
+    select: { id_localidad: true, nombre: true, codigo_postal: true, activa: true },
+    orderBy: { id_localidad: 'asc' },
   });
-  const keyLocalidad = (nombre: string, cp: number) => `${nombre}::${cp}`;
-  const locIdPorClave = new Map<string, number>();
+
+  const activasPorNombre = new Map<
+    string,
+    { id_localidad: number; codigo_postal: number | null }
+  >();
+  const primeraPorNombre = new Map<
+    string,
+    { id_localidad: number; codigo_postal: number | null }
+  >();
+
   for (const l of localidadesExistentes) {
-    locIdPorClave.set(keyLocalidad(l.nombre, l.codigo_postal), l.id_localidad);
+    if (!primeraPorNombre.has(l.nombre)) {
+      primeraPorNombre.set(l.nombre, {
+        id_localidad: l.id_localidad,
+        codigo_postal: l.codigo_postal,
+      });
+    }
+    if (l.activa && !activasPorNombre.has(l.nombre)) {
+      activasPorNombre.set(l.nombre, {
+        id_localidad: l.id_localidad,
+        codigo_postal: l.codigo_postal,
+      });
+    }
   }
 
-  const localidadesFaltantes = LOCALIDADES_REFERENCIA.filter(
-    (l) => !locIdPorClave.has(keyLocalidad(l.nombre, l.codigo_postal))
-  ).map((l) => ({
-    nombre: l.nombre,
-    codigo_postal: l.codigo_postal,
-  }));
+  const localidadesFaltantes: {
+    nombre: string;
+    codigo_postal: number | null;
+    activa: boolean;
+  }[] = [];
+
+  for (const ref of LOCALIDADES_REFERENCIA) {
+    const activa = activasPorNombre.get(ref.nombre);
+    if (activa) {
+      if (activa.codigo_postal === null && ref.codigo_postal !== null) {
+        await prisma.localidad.update({
+          where: { id_localidad: activa.id_localidad },
+          data: { codigo_postal: ref.codigo_postal },
+        });
+      }
+      continue;
+    }
+
+    const existente = primeraPorNombre.get(ref.nombre);
+    if (existente) {
+      await prisma.localidad.update({
+        where: { id_localidad: existente.id_localidad },
+        data: {
+          activa: true,
+          ...(existente.codigo_postal === null && ref.codigo_postal !== null
+            ? { codigo_postal: ref.codigo_postal }
+            : {}),
+        },
+      });
+    } else {
+      localidadesFaltantes.push({
+        nombre: ref.nombre,
+        codigo_postal: ref.codigo_postal,
+        activa: true,
+      });
+    }
+  }
 
   if (localidadesFaltantes.length > 0) {
     await prisma.localidad.createMany({ data: localidadesFaltantes });
-    const recargadas = await prisma.localidad.findMany({
-      select: { id_localidad: true, nombre: true, codigo_postal: true },
-    });
-    for (const l of recargadas) {
-      locIdPorClave.set(keyLocalidad(l.nombre, l.codigo_postal), l.id_localidad);
-    }
   }
-
-  // 7. Relación LocalidadZona (idempotente con skipDuplicates)
-  const relaciones = LOCALIDADES_REFERENCIA.map((l) => {
-    const localidadId = locIdPorClave.get(keyLocalidad(l.nombre, l.codigo_postal));
-    const zonaId = zonaIdPorNombre.get(l.zona);
-    if (!localidadId || !zonaId) {
-      throw new Error(`No se pudo resolver LocalidadZona para ${l.nombre} (${l.zona})`);
-    }
-    return { localidadId, zonaId };
-  });
-
-  await prisma.localidadZona.createMany({
-    data: relaciones,
-    skipDuplicates: true,
-  });
 
   console.log(
     `[seed] Datos de referencia sincronizados: ${ROLES_REFERENCIA.length} roles, ` +
       `${ESTADOS_PAQUETE_REFERENCIA.length} estados de paquete, ` +
       `${ESTADOS_PEDIDO_REFERENCIA.length} estados de pedido, ` +
-      `${ZONAS_REFERENCIA.length} zonas, ${LOCALIDADES_REFERENCIA.length} localidades.`
+      `${ZONAS_REFERENCIA.length} zonas, ${LOCALIDADES_REFERENCIA.length} localidades vigentes.`
   );
 }
 
