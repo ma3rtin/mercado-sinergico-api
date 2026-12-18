@@ -11,6 +11,45 @@ declare global {
   }
 }
 
+type Sesion =
+  | { estado: 'valida'; usuario: DatosEncriptados }
+  | { estado: 'revocada' }
+  | { estado: 'email_no_verificado' };
+
+/**
+ * Valida el token contra la base: el rol y el email salen de la base para que
+ * un cambio de rol aplique en el siguiente request, y un token cuya versión no
+ * coincide con la del usuario (o cuyo usuario ya no existe) queda revocado.
+ * Si el token es inválido o vencido, `decodificarToken` lanza.
+ */
+async function leerSesion(token: string): Promise<Sesion> {
+  const payload = await decodificarToken(token);
+
+  const usuario = await prisma.usuario.findUnique({
+    where: { id: payload.id },
+    select: {
+      email: true,
+      emailVerificadoEn: true,
+      tokenVersion: true,
+      rol: { select: { nombre: true } },
+    },
+  });
+
+  // Un token emitido antes de existir tokenVersion vale como versión 0.
+  if (!usuario || (payload.tokenVersion ?? 0) !== usuario.tokenVersion) {
+    return { estado: 'revocada' };
+  }
+
+  if (!usuario.emailVerificadoEn) {
+    return { estado: 'email_no_verificado' };
+  }
+
+  return {
+    estado: 'valida',
+    usuario: { id: payload.id, email: usuario.email, rol: usuario.rol.nombre },
+  };
+}
+
 export async function authMiddleware(
   req: Request,
   res: Response,
@@ -25,14 +64,15 @@ export async function authMiddleware(
     }
 
     const token = authHeader.split(' ')[1];
-    const user = await decodificarToken(token);
+    const sesion = await leerSesion(token);
 
-    const usuarioActual = await prisma.usuario.findUnique({
-      where: { id: user.id },
-      select: { emailVerificadoEn: true },
-    });
+    if (sesion.estado === 'revocada') {
+      logger.warn('auth.sesion_revocada');
+      res.status(401).json({ message: 'Token inválido o expirado' });
+      return;
+    }
 
-    if (!usuarioActual?.emailVerificadoEn) {
+    if (sesion.estado === 'email_no_verificado') {
       res.status(403).json({
         message: 'Confirmá tu correo electrónico antes de continuar',
         code: 'EMAIL_NO_VERIFICADO',
@@ -40,7 +80,7 @@ export async function authMiddleware(
       return;
     }
 
-    req.user = user;
+    req.user = sesion.usuario;
 
     next();
   } catch (error: unknown) {
@@ -87,15 +127,10 @@ export async function optionalAuthMiddleware(
     }
 
     const token = authHeader.split(' ')[1];
-    const user = await decodificarToken(token);
+    const sesion = await leerSesion(token);
 
-    const usuarioActual = await prisma.usuario.findUnique({
-      where: { id: user.id },
-      select: { emailVerificadoEn: true },
-    });
-
-    if (usuarioActual?.emailVerificadoEn) {
-      req.user = user;
+    if (sesion.estado === 'valida') {
+      req.user = sesion.usuario;
     }
   } catch {
     // Token inválido o expirado en ruta pública: continuar como anónimo.

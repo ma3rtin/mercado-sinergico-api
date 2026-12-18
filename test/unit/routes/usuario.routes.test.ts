@@ -65,6 +65,9 @@ describe('Rutas de Usuario - Límite de tamaño y MIME type en PATCH /api/usuari
     });
     prismaMocks.mockUsuarioFindUnique.mockResolvedValue({
       emailVerificadoEn: new Date(),
+      tokenVersion: 0,
+      email: 'user@test.com',
+      rol: { nombre: 'Usuario' },
     });
     mockUploadToCloudinary.mockResolvedValue('https://cdn.example.com/avatar.webp');
     mockActualizarUsuario.mockResolvedValue({ id: 7, nombre: 'Ana' });

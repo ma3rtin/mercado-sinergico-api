@@ -82,7 +82,7 @@ describe('Rutas de Paquetes Publicados - Separación Público/Admin y Filtros', 
       email: 'user@test.com',
       rol: 'Usuario',
     });
-    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date() });
+    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date(), tokenVersion: 0, email: 'user@test.com', rol: { nombre: 'Usuario' } });
 
     const res = await request(app)
       .get('/api/paquetes-publicados')
@@ -98,7 +98,7 @@ describe('Rutas de Paquetes Publicados - Separación Público/Admin y Filtros', 
       email: 'admin@test.com',
       rol: 'Administrador',
     });
-    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date() });
+    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date(), tokenVersion: 0, email: 'admin@test.com', rol: { nombre: 'Administrador' } });
 
     const res = await request(app)
       .get('/api/paquetes-publicados?includeArchived=true&incluirCerrados=true')
@@ -123,7 +123,7 @@ describe('Rutas de Paquetes Publicados - Separación Público/Admin y Filtros', 
       email: 'user@test.com',
       rol: 'Usuario',
     });
-    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date() });
+    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date(), tokenVersion: 0, email: 'user@test.com', rol: { nombre: 'Usuario' } });
 
     const res = await request(app)
       .get('/api/paquetes-publicados?incluirCerrados=true')
@@ -143,7 +143,7 @@ describe('Rutas de Paquetes Publicados - Separación Público/Admin y Filtros', 
       email: 'admin@test.com',
       rol: 'Administrador',
     });
-    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date() });
+    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date(), tokenVersion: 0, email: 'admin@test.com', rol: { nombre: 'Administrador' } });
 
     await request(app)
       .get('/api/paquetes-publicados/5')
@@ -160,7 +160,7 @@ describe('Rutas de Paquetes Publicados - Separación Público/Admin y Filtros', 
       email: 'user@test.com',
       rol: 'Usuario',
     });
-    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date() });
+    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date(), tokenVersion: 0, email: 'user@test.com', rol: { nombre: 'Usuario' } });
     const forbidden = await request(app)
       .get('/api/paquetes-publicados/admin/5')
       .set('Authorization', 'Bearer token-user');
@@ -171,7 +171,7 @@ describe('Rutas de Paquetes Publicados - Separación Público/Admin y Filtros', 
       email: 'admin@test.com',
       rol: 'Administrador',
     });
-    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date() });
+    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({ emailVerificadoEn: new Date(), tokenVersion: 0, email: 'admin@test.com', rol: { nombre: 'Administrador' } });
     const ok = await request(app)
       .get('/api/paquetes-publicados/admin/5')
       .set('Authorization', 'Bearer token-admin');

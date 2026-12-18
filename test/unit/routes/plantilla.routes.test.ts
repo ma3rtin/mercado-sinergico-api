@@ -196,6 +196,9 @@ describe('Rutas de Plantillas - Protección con Auth y Rol Admin', () => {
       });
       prismaMocks.mockUsuarioFindUnique.mockResolvedValue({
         emailVerificadoEn: new Date(),
+        tokenVersion: 0,
+        email: 'usuario@test.com',
+        rol: { nombre: 'Usuario' },
       });
     });
 
@@ -241,6 +244,9 @@ describe('Rutas de Plantillas - Protección con Auth y Rol Admin', () => {
       });
       prismaMocks.mockUsuarioFindUnique.mockResolvedValue({
         emailVerificadoEn: new Date(),
+        tokenVersion: 0,
+        email: 'admin@test.com',
+        rol: { nombre: 'Administrador' },
       });
     });
 

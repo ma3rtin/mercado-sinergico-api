@@ -54,6 +54,9 @@ describe('Rutas de Zonas - Validación en PUT /api/zonas/:id', () => {
     });
     prismaMocks.mockUsuarioFindUnique.mockResolvedValue({
       emailVerificadoEn: new Date(),
+      tokenVersion: 0,
+      email: 'admin@test.com',
+      rol: { nombre: 'Administrador' },
     });
     mockUpdateZona.mockResolvedValue({ id_zona: 1, nombre: 'Zona Centro' });
   });

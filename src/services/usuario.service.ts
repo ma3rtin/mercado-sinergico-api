@@ -152,6 +152,7 @@ export class UsuarioService {
       email: usuario.email,
       id: usuario.id,
       rol: usuario.rol?.nombre,
+      tokenVersion: usuario.tokenVersion,
     });
   }
 
@@ -485,6 +486,7 @@ export class UsuarioService {
       id: usuario.id,
       email: usuario.email,
       rol: usuario.rol?.nombre || 'Usuario',
+      tokenVersion: usuario.tokenVersion,
     });
   }
 }
