@@ -12,22 +12,33 @@ import pedidoRouter from './modules/pedido.route.js';
 import { mercadoPagoRouter } from '../payments/mercadopago/mercadopago.routes.js';
 import productoExcelRouter from './producto-excel.routes.js';
 
+export interface ModuloRuta {
+  prefijo: string;
+  router: Router;
+}
+
+export const MODULOS_RUTAS: ReadonlyArray<ModuloRuta> = [
+  { prefijo: '/api/usuarios', router: usuarioRouter },
+  { prefijo: '/api/productos/excel', router: productoExcelRouter }, // ⚠️ debe ir ANTES de /api/productos
+  { prefijo: '/api/productos', router: productoRouter },
+  { prefijo: '/api/paquetes-base', router: paqueteBaseRouter },
+  { prefijo: '/api/paquetes-publicados', router: paquetePublicadoRouter },
+  { prefijo: '/api/zonas', router: zonaRouter },
+  { prefijo: '/api/localidades', router: localidadRouter },
+  { prefijo: '/api/plantillas', router: plantillaRouter },
+  { prefijo: '/api/marcas', router: marcaRouter },
+  { prefijo: '/api/categorias', router: categoriaRouter },
+  { prefijo: '/api/pedidos', router: pedidoRouter },
+  { prefijo: '/api/pagos', router: mercadoPagoRouter },
+];
+
 export class AppRoutes {
   static get routes(): Router {
     const router = Router();
 
-    router.use('/api/usuarios', usuarioRouter);
-    router.use('/api/productos/excel', productoExcelRouter); // ⚠️ debe ir ANTES de /api/productos
-    router.use('/api/productos', productoRouter);
-    router.use('/api/paquetes-base', paqueteBaseRouter);
-    router.use('/api/paquetes-publicados', paquetePublicadoRouter);
-    router.use('/api/zonas', zonaRouter);
-    router.use('/api/localidades', localidadRouter);
-    router.use('/api/plantillas', plantillaRouter);
-    router.use('/api/marcas', marcaRouter);
-    router.use('/api/categorias', categoriaRouter);
-    router.use('/api/pedidos', pedidoRouter);
-    router.use('/api/pagos', mercadoPagoRouter);
+    for (const { prefijo, router: subRouter } of MODULOS_RUTAS) {
+      router.use(prefijo, subRouter);
+    }
 
     return router;
   }

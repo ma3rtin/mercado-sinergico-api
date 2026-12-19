@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import { IsNumber, IsPositive, IsNotEmpty, IsDateString, IsString, IsOptional } from 'class-validator';
 
 export class PaquetePublicadoDTO {
@@ -5,11 +6,13 @@ export class PaquetePublicadoDTO {
   @IsNotEmpty({ message: 'El nombre es obligatorio' })
   nombre!: string;
 
+  @Type(() => Number)
   @IsNumber({}, { message: 'El id del paquete base debe ser un número' })
   @IsPositive({ message: 'El id del paquete base debe ser un número positivo' })
   paqueteBaseId!: number;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber({}, { message: 'La cantidad de productos debe ser un número' })
   cant_productos?: number;
 
@@ -22,6 +25,7 @@ export class PaquetePublicadoDTO {
   fecha_fin!: string;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   descuento?: number;
 }

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { PedidoController } from '../../controllers/pedido.controller.js';
 import { authMiddleware } from '../../middlewares/auth.middleware.js';
-import { validarDto } from '../../middlewares/validateDTO.middleware.js';
+import { validarDto, validarSinBody } from '../../middlewares/validateDTO.middleware.js';
 import { CrearPedidoDTO } from '../../dtos/pedido/crearPedido.dto.js';
 import { ActualizarCantidadDTO } from '../../dtos/pedido/actualizarCantidad.dto.js';
 import { PedidoService } from '../../services/pedido.service.js';
@@ -46,18 +46,21 @@ router.patch(
 router.post(
   '/:pedidoId/checkout',
   authMiddleware,
+  validarSinBody(),
   controller.iniciarPago
 );
 
 router.post(
   '/:pedidoId/confirmar-reserva',
   authMiddleware,
+  validarSinBody(),
   controller.confirmarReserva
 );
 
 router.post(
   '/:pedidoId/solicitar-reembolso',
   authMiddleware,
+  validarSinBody(),
   controller.solicitarReembolso
 );
 

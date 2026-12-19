@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { PaqueteBaseService } from '../services/paqueteBase.service.js';
 import { PaqueteBaseDTO, TipoPaquete } from '../dtos/paquete/paqueteBase.dto.js';
+import { SincronizarProductosDTO } from '../dtos/paquete/sincronizarProductos.dto.js';
+import { ArchivarDTO } from '../dtos/common/archivar.dto.js';
 import { ImagenService } from '../services/imagen.service.js';
 import { CustomError } from '../errors/custom.error.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -35,7 +37,7 @@ export class PaqueteController {
   });
 
   public create = asyncHandler(async (req: Request, res: Response) => {
-    const body = req.body;
+    const body = req.body as PaqueteBaseDTO;
 
     if (!body) {
       throw new CustomError(
@@ -44,28 +46,9 @@ export class PaqueteController {
       );
     }
 
-    if (!body.nombre || !body.descripcion || !body.categoria_id) {
-      throw new CustomError(
-        'Faltan datos obligatorios del paquete (nombre, descripción, categoría).',
-        400
-      );
-    }
-
-    const productosRaw = body.productos;
-    let productosArray: number[] = [];
-
-    if (productosRaw) {
-      if (Array.isArray(productosRaw)) {
-        productosArray = productosRaw
-          .map((n) => parseInt(String(n).trim(), 10))
-          .filter((n) => !isNaN(n));
-      } else if (typeof productosRaw === 'string') {
-        productosArray = productosRaw
-          .split(',')
-          .map((n: string) => parseInt(n.trim(), 10))
-          .filter((n: number) => !isNaN(n));
-      }
-    }
+    const productosArray = Array.isArray(body.productos)
+      ? body.productos.map((n) => Number(n)).filter((n) => !Number.isNaN(n))
+      : [];
 
     if (productosArray.length === 0) {
       throw new CustomError(
@@ -75,13 +58,12 @@ export class PaqueteController {
     }
 
     const paqueteDto: PaqueteBaseDTO = {
-      nombre: body.nombre,
-      descripcion: body.descripcion,
+      ...body,
       categoria_id: Number(body.categoria_id),
-      marcaId: Number(body.marcaId),
+      marcaId: body.marcaId !== undefined && body.marcaId !== null ? Number(body.marcaId) : body.marcaId,
       productos: productosArray,
       imagen_url: '',
-      tipo: body.tipo === 'ENERGICO' ? TipoPaquete.ENERGICO : TipoPaquete.SINERGICO,
+      tipo: body.tipo === TipoPaquete.ENERGICO ? TipoPaquete.ENERGICO : TipoPaquete.SINERGICO,
     };
 
     if (req.file) {
@@ -103,12 +85,7 @@ export class PaqueteController {
 
     if (!id) throw new CustomError('Id de paquete no proporcionado', 400);
 
-    const paqueteDto = req.body;
-
-    if (!paqueteDto) {
-      throw new CustomError('Paquete no proporcionado', 400);
-    }
-
+    const paqueteDto = req.body as PaqueteBaseDTO;
     const paquete = await this.paqueteService.update(Number(id), paqueteDto);
 
     res.status(200).json(paquete);
@@ -129,7 +106,7 @@ export class PaqueteController {
     const idNum = Number(id);
     if (!id || isNaN(idNum)) throw new CustomError('Id de paquete no proporcionado o inválido', 400);
 
-    const { archivado } = req.body;
+    const { archivado } = req.body as ArchivarDTO;
     if (typeof archivado !== 'boolean') {
       throw new CustomError('El campo "archivado" debe ser un booleano', 400);
     }
@@ -142,7 +119,7 @@ export class PaqueteController {
     const id = Number(req.params.id);
     if (isNaN(id)) throw new CustomError('ID de paquete inválido', 400);
 
-    const productosId: number[] = req.body.productosId ?? [];
+    const { productosId = [] } = req.body as SincronizarProductosDTO;
 
     const paquete = await this.paqueteService.sincronizarProductos(id, productosId);
     res.status(200).json(paquete);

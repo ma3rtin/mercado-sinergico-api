@@ -119,4 +119,18 @@ describe('Rutas de Usuario - Límite de tamaño y MIME type en PATCH /api/usuari
     expect(mockUploadToCloudinary).toHaveBeenCalledTimes(1);
     expect(mockActualizarUsuario).toHaveBeenCalledTimes(1);
   });
+
+  it('acepta actualización de solo imagen (sin campos de texto en multipart/form-data)', async () => {
+    const res = await request(app)
+      .patch('/api/usuarios/me')
+      .set('Authorization', 'Bearer token-user')
+      .attach('imagen', Buffer.from('fake-jpeg-bytes'), {
+        filename: 'avatar.jpg',
+        contentType: 'image/jpeg',
+      });
+
+    expect(res.status).toBe(200);
+    expect(mockUploadToCloudinary).toHaveBeenCalledTimes(1);
+    expect(mockActualizarUsuario).toHaveBeenCalledTimes(1);
+  });
 });

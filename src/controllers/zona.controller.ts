@@ -21,12 +21,7 @@ export class ZonaController {
   });
 
   create = asyncHandler(async (req: Request, res: Response) => {
-    const zonaDto: ZonaDTO = req.body;
-
-    if (!zonaDto) {
-      return res.status(400).json({ message: 'Zona no proporcionada' });
-    }
-
+    const zonaDto = req.body as ZonaDTO;
     const zona = await this.service.create(zonaDto);
     res.status(201).json(zona);
   });
@@ -36,7 +31,8 @@ export class ZonaController {
     if (!req.params.id || isNaN(idNum)) {
       return res.status(400).json({ message: 'Id de zona inválido' });
     }
-    const zona = await this.service.update(idNum, req.body);
+    const zonaDto = req.body as ZonaDTO;
+    const zona = await this.service.update(idNum, zonaDto);
     res.json(zona);
   });
 

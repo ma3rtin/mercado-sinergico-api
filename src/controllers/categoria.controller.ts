@@ -2,6 +2,7 @@ import { CategoriaService } from '../services/categoria.service.js';
 import { Request, Response } from 'express';
 import { CustomError } from '../errors/custom.error.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { CategoriaDTO } from '../dtos/categoria.dto.js';
 
 export class CategoriaController {
   constructor(private service: CategoriaService) {}
@@ -27,7 +28,7 @@ export class CategoriaController {
   });
 
   public create = asyncHandler(async (req: Request, res: Response) => {
-    const { nombre } = req.body;
+    const { nombre } = req.body as CategoriaDTO;
     const newCategoria = await this.service.create(nombre);
     res.status(201).json(newCategoria);
   });
@@ -38,7 +39,7 @@ export class CategoriaController {
       throw new CustomError('ID inválido', 400);
     }
 
-    const { nombre } = req.body;
+    const { nombre } = req.body as CategoriaDTO;
     const updatedCategoria = await this.service.update(id, nombre);
     res.status(200).json(updatedCategoria);
   });

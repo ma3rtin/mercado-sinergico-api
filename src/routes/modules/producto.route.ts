@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { ProductoController } from '../../controllers/producto.controller.js';
 import { ProductoService } from '../../services/producto.service.js';
 import { VarianteService } from '../../services/variante.service.js';
-import { validarDto } from '../../middlewares/validateDTO.middleware.js';
+import { validarDto, validarSinBody } from '../../middlewares/validateDTO.middleware.js';
 import { ProductoDTO } from '../../dtos/producto/producto.dto.js';
+import { ArchivarDTO } from '../../dtos/common/archivar.dto.js';
 import { procesarSubidaImagen } from '../../middlewares/uploadFiles.middleware.js';
 import { ImagenService } from '../../services/imagen.service.js';
 import { GenerarVariantesDTO } from '../../dtos/variante/generarVariantes.dto.js';
@@ -58,8 +59,8 @@ router.put(
 );
 
 router.delete('/:id', ...soloAdmin, productoController.deleteProducto.bind(productoController));
-router.patch('/:id/archivar', ...soloAdmin, productoController.archivarProducto.bind(productoController));
-router.post('/:id/duplicate', ...soloAdmin, productoController.duplicateProducto.bind(productoController));
+router.patch('/:id/archivar', ...soloAdmin, validarDto(ArchivarDTO), productoController.archivarProducto.bind(productoController));
+router.post('/:id/duplicate', ...soloAdmin, validarSinBody(), productoController.duplicateProducto.bind(productoController));
 
 router.post('/:id/generar-variantes', ...soloAdmin, validarDto(GenerarVariantesDTO), varianteController.generarVariantes.bind(varianteController));
 router.patch('/:id/variantes/stock', ...soloAdmin, validarDto(ActualizarStockVariantesDTO), varianteController.actualizarStockBulk.bind(varianteController));

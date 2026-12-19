@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { ProductoService } from '../services/producto.service.js';
 import { ProductoDTO } from '../dtos/producto/producto.dto.js';
+import { ArchivarDTO } from '../dtos/common/archivar.dto.js';
 import { ImagenService } from '../services/imagen.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { parseEnteroPositivo, parsePrecio } from '../utils/numeros.js';
@@ -239,7 +240,7 @@ export class ProductoController {
 
   public archivarProducto = asyncHandler(async (req: Request, res: Response) => {
     const id = parseInt(req.params.id, 10);
-    const { archivado } = req.body;
+    const { archivado } = req.body as ArchivarDTO;
 
     if (typeof archivado !== 'boolean') {
       throw new CustomError('El campo "archivado" debe ser un booleano', 400);
