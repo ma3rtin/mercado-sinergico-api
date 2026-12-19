@@ -7,7 +7,7 @@ El backend gestiona usuarios, productos, pedidos, pagos y coordinación de enví
 
 ## 🚀 Stack Tecnológico
 
-![Node.js](https://img.shields.io/badge/Node.js-20.x-green?logo=node.js&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22.x-green?logo=node.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript&logoColor=white)
 ![Prisma](https://img.shields.io/badge/Prisma-6.x-darkgreen?logo=prisma&logoColor=white)
 ![Firebase](https://img.shields.io/badge/Firebase-13.x-red?logo=firebase&logoColor=white)
