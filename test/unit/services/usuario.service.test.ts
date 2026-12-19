@@ -166,6 +166,45 @@ describe("UsuarioService", () => {
     expect(result).toBe("fakeToken123");
   });
 
+  it("firma el token con la versión de sesión vigente del usuario", async () => {
+    const { crearToken } = require("../../../src/auth/jwt");
+    mocks.mockUsuarioFindUnique.mockResolvedValueOnce({
+      id: 1,
+      email: "test@example.com",
+      contraseña: "hashedPassword",
+      rol: { nombre: "Administrador" },
+      emailVerificadoEn: new Date(),
+      tokenVersion: 4,
+    });
+
+    await service.iniciarSesion({ email: "test@example.com", contraseña: "Password123" });
+
+    expect(crearToken).toHaveBeenCalledWith({
+      id: 1,
+      email: "test@example.com",
+      rol: "Administrador",
+      tokenVersion: 4,
+    });
+  });
+
+  it("crearTokenPersonalizado (login con Firebase) firma la versión de sesión vigente", async () => {
+    const { crearToken } = require("../../../src/auth/jwt");
+
+    await service.crearTokenPersonalizado({
+      id: 7,
+      email: "google@example.com",
+      rol: { nombre: "Usuario" },
+      tokenVersion: 2,
+    } as any);
+
+    expect(crearToken).toHaveBeenCalledWith({
+      id: 7,
+      email: "google@example.com",
+      rol: "Usuario",
+      tokenVersion: 2,
+    });
+  });
+
   it("debería devolver null al iniciar sesión con credenciales incorrectas", async () => {
     const result = await service.iniciarSesion({
       email: "fail@example.com",
