@@ -1,6 +1,19 @@
 import express, { Router } from 'express';
 import request from 'supertest';
 
+jest.mock('canvas', () => ({
+  createCanvas: () => ({
+    getContext: () => ({
+      fillStyle: '',
+      fillRect: jest.fn(),
+      font: '',
+      fillText: jest.fn(),
+      measureText: () => ({ width: 10 }),
+    }),
+    toBuffer: () => Buffer.from('fake'),
+  }),
+}));
+
 jest.mock('../../../src/prisma/client', () => {
   const mockUsuarioFindUnique = jest.fn();
   return {
