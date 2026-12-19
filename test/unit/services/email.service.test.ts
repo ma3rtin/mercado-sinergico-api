@@ -97,7 +97,31 @@ describe("EmailService", () => {
     consoleErrorSpy.mockRestore();
   });
 
-  it("debería retornar false y registrar los pedidoIds si el transporter falla (error SMTP)", async () => {
+  it("debería registrar log estructurado JSON sin exponer emails al enviar con éxito", async () => {
+    const consoleLogSpy = jest.spyOn(console, "log").mockImplementation(() => {});
+
+    const ok = await service.enviarEmail({
+      para: ["ana@privado.com", "juan@privado.com"],
+      asunto: "Aviso grupal",
+      cuerpoHtml: "<p>Hola</p>",
+      pedidoIds: [11, 12],
+    });
+
+    expect(ok).toBe(true);
+    const linea = consoleLogSpy.mock.calls[0][0] as string;
+    expect(linea).not.toContain("ana@privado.com");
+    expect(linea).not.toContain("juan@privado.com");
+    const parsed = JSON.parse(linea);
+    expect(parsed).toMatchObject({
+      level: "info",
+      msg: "email.enviado",
+      cantidadDestinatarios: 2,
+      pedidoIds: [11, 12],
+    });
+    consoleLogSpy.mockRestore();
+  });
+
+  it("debería retornar false y registrar los pedidoIds en JSON sin PII si el transporter falla (error SMTP)", async () => {
     const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     mockSendMail.mockRejectedValue(new Error("SMTP connection refused"));
 
@@ -109,10 +133,13 @@ describe("EmailService", () => {
     });
 
     expect(ok).toBe(false);
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      expect.stringContaining("[pedidoIds: 101, 102, 103]"),
-      expect.any(Error)
-    );
+    const logs = consoleErrorSpy.mock.calls.map(([line]) => JSON.parse(line));
+    expect(logs.some((l) => l.msg === "email.fallido" && JSON.stringify(l.pedidoIds) === "[101,102,103]")).toBe(true);
+    for (const [line] of consoleErrorSpy.mock.calls) {
+      expect(line).not.toContain("ana@test.com");
+      expect(line).not.toContain("juan@test.com");
+      expect(line).not.toContain("maria@test.com");
+    }
     consoleErrorSpy.mockRestore();
   });
 

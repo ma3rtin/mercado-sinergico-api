@@ -12,6 +12,7 @@ import { despachadorEventosApp, DespachadorEventos } from '../events/despachador
 
 import { ESTADO_PEDIDO, ESTADOS_PEDIDO_ACTIVOS } from '../constants/estado-pedido.js';
 import { ESTADO_PAQUETE } from '../constants/estado-paquete.js';
+import { logger } from '../utils/logger.js';
 
 import {
   PedidoComputable,
@@ -419,7 +420,7 @@ export class PaquetePublicadoService {
     }
 
     if (zonaIds.length === 0) {
-      console.warn('⚠️ No se encontraron zonas para la ubicación dada.');
+      logger.warn('paquete.ubicacion_sin_zonas', { localidadId });
       return [];
     }
 
@@ -574,7 +575,7 @@ export class PaquetePublicadoService {
       try {
         imagen_url = await this.imagenService.uploadToCloudinary(imagenBuffer, 'mercado_sinergico/paquetes_publicados');
       } catch (error) {
-        console.error('Error al subir imagen de paquete publicado:', error);
+        logger.error('paquete.imagen_subida_error', { error });
       }
     }
 
@@ -637,7 +638,7 @@ export class PaquetePublicadoService {
           const url = await imagenService.uploadToCloudinary(buffer, 'paquetes_publicados');
           baseUpdate.imagen_url = url;
         } catch (e) {
-          console.error('Error subiendo imagen a Cloudinary:', e);
+          logger.error('paquete.imagen_cloudinary_error', { paqueteId: id, error: e });
           // No falla la operación completa si la imagen falla
         }
       }
@@ -657,7 +658,7 @@ export class PaquetePublicadoService {
         try {
           imagen_url = await this.imagenService.uploadToCloudinary(imagenBuffer, 'mercado_sinergico/paquetes_publicados');
         } catch (error) {
-          console.error('Error al subir imagen:', error);
+          logger.error('paquete.imagen_subida_error', { paqueteId: id, error });
         }
       }
 
@@ -887,10 +888,11 @@ export class PaquetePublicadoService {
     });
 
     if (!enviado) {
-      console.error(
-        `[Email] Fallo al enviar "${opciones.template}" para paquete ${paqueteId}` +
-          (pedidoIds.length > 0 ? ` (pedidoIds: ${pedidoIds.join(', ')})` : '')
-      );
+      logger.error('paquete.email_compradores_fallido', {
+        paqueteId,
+        template: opciones.template,
+        pedidoIds: pedidoIds.length > 0 ? pedidoIds : undefined,
+      });
     }
 
     return { enviado, notificados: correos.length };
@@ -950,7 +952,10 @@ export class PaquetePublicadoService {
         },
       });
       if (!enviadoAdmin) {
-        console.error(`[Email] Fallo al enviar "admin-paquete-completo" para paquete ${id}`);
+        logger.error('paquete.email_admins_fallido', {
+          paqueteId: id,
+          template: 'admin-paquete-completo',
+        });
       }
     }
 

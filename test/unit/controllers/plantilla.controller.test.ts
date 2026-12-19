@@ -64,7 +64,9 @@ describe("PlantillaController", () => {
 
             await controller.getPlantillas(mockRequest as Request, mockResponse as Response);
 
-            expect(mockConsoleError).toHaveBeenCalledWith("Error obteniendo plantillas:", error);
+            expect(mockConsoleError).toHaveBeenCalledWith(
+                expect.stringContaining('"msg":"plantilla.listar_error"')
+            );
             expect(mockResponse.status).toHaveBeenCalledWith(500);
             expect(mockResponse.send).toHaveBeenCalledWith(
                 new CustomError("Error al traer las plantillas", 500)
@@ -102,7 +104,9 @@ describe("PlantillaController", () => {
 
             await controller.crearPlantilla(mockRequest as Request, mockResponse as Response);
 
-            expect(mockConsoleError).toHaveBeenCalledWith("Error creando plantilla:", error);
+            expect(mockConsoleError).toHaveBeenCalledWith(
+                expect.stringContaining('"msg":"plantilla.crear_error"')
+            );
             expect(mockResponse.status).toHaveBeenCalledWith(409);
             expect(mockResponse.json).toHaveBeenCalledWith({
                 message: "Ya existe una plantilla con ese nombre",
@@ -116,7 +120,9 @@ describe("PlantillaController", () => {
 
             await controller.crearPlantilla(mockRequest as Request, mockResponse as Response);
 
-            expect(mockConsoleError).toHaveBeenCalledWith("Error creando plantilla:", error);
+            expect(mockConsoleError).toHaveBeenCalledWith(
+                expect.stringContaining('"msg":"plantilla.crear_error"')
+            );
             expect(mockResponse.status).toHaveBeenCalledWith(500);
             expect(mockResponse.send).toHaveBeenCalledWith(
                 new CustomError("Error al crear la plantilla", 500)
@@ -326,7 +332,9 @@ describe("PlantillaController", () => {
 
             await controller.eliminarPlantilla(mockRequest as Request, mockResponse as Response);
 
-            expect(mockConsoleError).toHaveBeenCalledWith("Error eliminando plantilla:", error);
+            expect(mockConsoleError).toHaveBeenCalledWith(
+                expect.stringContaining('"msg":"plantilla.eliminar_error"')
+            );
             expect(mockResponse.status).toHaveBeenCalledWith(500);
             expect(mockResponse.send).toHaveBeenCalledWith(
                 new CustomError("Error al eliminar la plantilla", 500)
@@ -389,7 +397,9 @@ describe("PlantillaController", () => {
 
             await controller.getPlantillaById(mockRequest as Request, mockResponse as Response);
 
-            expect(mockConsoleError).toHaveBeenCalledWith("Error obteniendo plantilla por ID:", error);
+            expect(mockConsoleError).toHaveBeenCalledWith(
+                expect.stringContaining('"msg":"plantilla.obtener_error"')
+            );
             expect(mockResponse.status).toHaveBeenCalledWith(500);
             expect(mockResponse.send).toHaveBeenCalledWith(
                 new CustomError("Error al traer la plantilla", 500)
