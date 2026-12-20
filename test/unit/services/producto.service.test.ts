@@ -1162,7 +1162,7 @@ describe("ProductoService", () => {
       });
     });
 
-    it("debería buscar productos por nombre de forma case-insensitive en PostgreSQL", async () => {
+    it("debería buscar productos por nombre, descripción, marca o categoría de forma case-insensitive en PostgreSQL", async () => {
       const { mockProductoFindMany } = require("../../../src/prisma/client").__mocks;
       mockProductoFindMany.mockResolvedValue([]);
 
@@ -1171,10 +1171,102 @@ describe("ProductoService", () => {
       expect(mockProductoFindMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            nombre: { contains: "iPhone", mode: "insensitive" },
+            OR: expect.arrayContaining([
+              { nombre: { contains: "iPhone", mode: "insensitive" } },
+              { descripcion: { contains: "iPhone", mode: "insensitive" } },
+              { marca: { nombre: { contains: "iPhone", mode: "insensitive" } } },
+              { categoria: { nombre: { contains: "iPhone", mode: "insensitive" } } },
+            ]),
           }),
         })
       );
+    });
+
+    it("aplica filtro por tipo en getAll y countAll compartiendo el mismo where", async () => {
+      const { mockProductoFindMany, mockProductoCount } = require("../../../src/prisma/client").__mocks;
+      mockProductoFindMany.mockResolvedValue([]);
+      mockProductoCount.mockResolvedValue(4);
+
+      await service.getAll("Mate", undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, TipoPaquete.ENERGICO);
+      const total = await service.countAll("Mate", false, undefined, undefined, undefined, undefined, TipoPaquete.ENERGICO);
+
+      expect(total).toBe(4);
+      expect(mockProductoFindMany.mock.calls[0][0].where).toEqual(mockProductoCount.mock.calls[0][0].where);
+      expect(mockProductoCount.mock.calls[0][0].where).toEqual(
+        expect.objectContaining({ tipo: TipoPaquete.ENERGICO })
+      );
+    });
+
+    it("usa paginación SQL vía $queryRaw cuando hay skip/take y solo hidrata los IDs de la página en orden", async () => {
+      const { prisma } = require("../../../src/prisma/client");
+      const { mockProductoFindMany } = require("../../../src/prisma/client").__mocks;
+
+      const mockQueryRaw = jest.fn().mockResolvedValue([
+        { id_producto: 20, cantPaquetes: 3 },
+        { id_producto: 5, cantPaquetes: 0 },
+      ]);
+      prisma.$queryRaw = mockQueryRaw;
+
+      mockProductoFindMany.mockResolvedValue([
+        {
+          id_producto: 5,
+          nombre: "B",
+          precio: 100,
+          imagen_url: null,
+          plantillaId: null,
+          tipo: TipoPaquete.SINERGICO,
+          archivado: false,
+          stock: 2,
+          categoria: { id_categoria: 1, nombre: "Cat" },
+          marca: { id_marca: 1, nombre: "Marca" },
+          _count: { variantes: 0 },
+        },
+        {
+          id_producto: 20,
+          nombre: "A",
+          precio: 200,
+          imagen_url: null,
+          plantillaId: null,
+          tipo: TipoPaquete.ENERGICO,
+          archivado: false,
+          stock: 10,
+          categoria: { id_categoria: 1, nombre: "Cat" },
+          marca: { id_marca: 1, nombre: "Marca" },
+          _count: { variantes: 2 },
+        },
+      ]);
+
+      try {
+        const resultado = await service.getAll("A", 12, 12, false, [1], [2], 50, 500, "precio-asc", TipoPaquete.ENERGICO);
+
+        expect(mockQueryRaw).toHaveBeenCalledTimes(1);
+        expect(mockProductoFindMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { id_producto: { in: [20, 5] } },
+          })
+        );
+        // Preserva el orden exacto devuelto por PostgreSQL (20 primero, luego 5)
+        expect(resultado.map((p) => [p.id, p.cantPaquetes])).toEqual([
+          [20, 3],
+          [5, 0],
+        ]);
+      } finally {
+        delete prisma.$queryRaw;
+      }
+    });
+
+    it("cuando $queryRaw devuelve una página vacía no ejecuta findMany", async () => {
+      const { prisma } = require("../../../src/prisma/client");
+      const { mockProductoFindMany } = require("../../../src/prisma/client").__mocks;
+      prisma.$queryRaw = jest.fn().mockResolvedValue([]);
+
+      try {
+        const resultado = await service.getAll(undefined, 24, 12);
+        expect(resultado).toEqual([]);
+        expect(mockProductoFindMany).not.toHaveBeenCalled();
+      } finally {
+        delete prisma.$queryRaw;
+      }
     });
   });
 });

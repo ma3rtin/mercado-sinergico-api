@@ -178,4 +178,69 @@ describe('Rutas de Paquetes Publicados - Separación Público/Admin y Filtros', 
     expect(ok.status).toBe(200);
     expect(mockGetById).toHaveBeenCalledWith(5, true);
   });
+
+  it('GET /admin pasa search y estadoNombre a getAll y countAll con paginación', async () => {
+    (decodificarToken as jest.Mock).mockResolvedValueOnce({
+      id: 1,
+      email: 'admin@test.com',
+      rol: 'Administrador',
+    });
+    prismaMocks.mockUsuarioFindUnique.mockResolvedValueOnce({
+      emailVerificadoEn: new Date(),
+      tokenVersion: 0,
+      email: 'admin@test.com',
+      rol: { nombre: 'Administrador' },
+    });
+
+    const res = await request(app)
+      .get('/api/paquetes-publicados/admin?page=2&limit=10&search=Combo&estado=Activo&incluirCerrados=true')
+      .set('Authorization', 'Bearer token-admin');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['x-total-count']).toBe('1');
+    expect(mockGetAll).toHaveBeenCalledWith(
+      10,
+      10,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      true,
+      'Combo',
+      'Activo'
+    );
+    expect(mockCountAll).toHaveBeenCalledWith(
+      false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      'Combo',
+      'Activo'
+    );
+  });
+
+  it('GET / público pasa search pero ignora filtro admin estadoNombre', async () => {
+    const res = await request(app).get('/api/paquetes-publicados?page=1&limit=6&search=Mate&estado=Cancelado');
+
+    expect(res.status).toBe(200);
+    expect(mockGetAll).toHaveBeenCalledWith(
+      0,
+      6,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      false,
+      'Mate',
+      undefined
+    );
+  });
 });

@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { TipoPaquete } from '@prisma/client';
 import { ProductoService } from '../services/producto.service.js';
 import { ProductoDTO } from '../dtos/producto/producto.dto.js';
 import { ImagenService } from '../services/imagen.service.js';
@@ -32,7 +33,8 @@ export class ProductoController {
   }
 
   public getProductos = asyncHandler(async (req: Request, res: Response) => {
-    const name = req.query.name as string | undefined;
+    const nameRaw = (req.query.name ?? req.query.search) as string | undefined;
+    const name = typeof nameRaw === 'string' && nameRaw.trim().length > 0 ? nameRaw.trim() : undefined;
     const esAdmin = esAdminRequest(req);
     if (!esAdmin && req.query.includeArchived === 'true') {
       return res.status(403).json({ message: 'Acceso denegado' });
@@ -66,21 +68,54 @@ export class ProductoController {
     // Un orden desconocido cae al default en vez de responder 400: es un
     // parametro cosmetico y una URL vieja no deberia romper el catalogo.
     const orden = req.query.orden ? (req.query.orden as string) : undefined;
+    const tipoRaw = typeof req.query.tipo === 'string' ? req.query.tipo.trim().toUpperCase() : undefined;
+    const tipo =
+      tipoRaw === TipoPaquete.SINERGICO || tipoRaw === TipoPaquete.ENERGICO
+        ? (tipoRaw as TipoPaquete)
+        : undefined;
+    const ordenEstricto = req.query.ordenEstricto === 'true';
 
     const skip = page && limit ? (page - 1) * limit : undefined;
     const take = limit;
 
-    const productos = await this.productoService.getAll(
-      name,
-      skip,
-      take,
-      includeArchived,
-      categorias,
-      marcas,
-      precioMin,
-      precioMax,
-      orden
-    );
+    const productos = ordenEstricto
+      ? await this.productoService.getAll(
+          name,
+          skip,
+          take,
+          includeArchived,
+          categorias,
+          marcas,
+          precioMin,
+          precioMax,
+          orden,
+          tipo,
+          true
+        )
+      : tipo
+        ? await this.productoService.getAll(
+            name,
+            skip,
+            take,
+            includeArchived,
+            categorias,
+            marcas,
+            precioMin,
+            precioMax,
+            orden,
+            tipo
+          )
+        : await this.productoService.getAll(
+            name,
+            skip,
+            take,
+            includeArchived,
+            categorias,
+            marcas,
+            precioMin,
+            precioMax,
+            orden
+          );
 
     if (page !== undefined && limit !== undefined) {
       const total = await this.productoService.countAll(
@@ -89,7 +124,8 @@ export class ProductoController {
         categorias,
         marcas,
         precioMin,
-        precioMax
+        precioMax,
+        ...(tipo ? [tipo] : [])
       );
       res.setHeader('X-Total-Count', total);
       res.setHeader('Access-Control-Expose-Headers', 'X-Total-Count');
