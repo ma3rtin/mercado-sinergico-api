@@ -47,8 +47,12 @@ export class PaqueteBaseDTO {
   categoria_id!: number;
 
   @IsOptional()
+  @Transform(({ value }) => {
+    if (value === undefined) return undefined;
+    if (value === null || value === '') return null;
+    return Number(value);
+  })
   @IsNumber({}, { message: 'El id de la marca debe ser un número' })
-  @Type(() => Number)
   marcaId?: number | null;
 
   @IsOptional()
@@ -57,6 +61,9 @@ export class PaqueteBaseDTO {
   @Transform(({ value }) => {
     if (!value) return [];
     if (Array.isArray(value)) return value.map(Number);
+    if (typeof value === 'string' && value.includes(',')) {
+      return value.split(',').map((n) => Number(n.trim()));
+    }
     return [Number(value)];
   })
   productos?: number[];

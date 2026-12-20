@@ -249,9 +249,9 @@ export class UsuarioService {
 
   public async actualizarUsuario(
     userId: number,
-    datos: Partial<UsuarioDTO>
+    datos: UsuarioUpdateDTO
   ): Promise<UsuarioMapeado> {
-    const { email, nombre, telefono, fecha_nac, contraseña, imagen_url, localidad_id, calle, numero, piso, dpto, cp, observaciones, contraseñaActual } = datos as UsuarioUpdateDTO;
+    const { email, nombre, telefono, fecha_nac, contraseña, imagen_url, localidad_id, calle, numero, piso, dpto, cp, observaciones, contraseñaActual } = datos;
 
     let contraseñaHash: string | undefined = undefined;
     if (contraseña) {

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { productoExcelController } from '../controllers/producto-excel.controller.js';
 import { authMiddleware, rolMiddleware } from '../middlewares/auth.middleware.js';
+import { validarSinBody } from '../middlewares/validateDTO.middleware.js';
 
 const router = Router();
 
@@ -29,7 +30,7 @@ const upload = multer({
 });
 
 // Rutas
-router.post('/importar', ...soloAdmin, upload.single('file'), productoExcelController.importar.bind(productoExcelController));
+router.post('/importar', ...soloAdmin, upload.single('file'), validarSinBody(), productoExcelController.importar.bind(productoExcelController));
 router.get('/exportar', ...soloAdmin, productoExcelController.exportar.bind(productoExcelController));
 router.get('/plantilla', ...soloAdmin, productoExcelController.generarPlantilla.bind(productoExcelController));
 

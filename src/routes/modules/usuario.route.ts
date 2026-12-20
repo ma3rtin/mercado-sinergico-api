@@ -13,6 +13,7 @@ import { procesarSubidaImagen } from './../../middlewares/uploadFiles.middleware
 import { ImagenService } from '../../services/imagen.service.js';
 import { VerificarEmailDTO } from '../../dtos/usuario/verificarEmail.dto.js';
 import { ReenviarVerificacionEmailDTO } from '../../dtos/usuario/reenviarVerificacionEmail.dto.js';
+import { LoginFirebaseDTO } from '../../dtos/usuario/loginFirebase.dto.js';
 
 const limiteAuth = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -41,5 +42,5 @@ usuarioRouter.post('/registrar', limiteAuth, validarDto(UsuarioDTO), usuarioCont
 usuarioRouter.post('/verificar-email', limiteAuth, validarDto(VerificarEmailDTO), usuarioController.verificarEmail);
 usuarioRouter.post('/reenviar-verificacion', limiteReenvioVerificacion, validarDto(ReenviarVerificacionEmailDTO), usuarioController.reenviarVerificacionEmail);
 usuarioRouter.post('/login', limiteAuth, validarDto(LoginDTO), usuarioController.iniciarSesion.bind(usuarioController));
-usuarioRouter.post('/login-firebase', limiteAuth, firebaseAuthMiddleware, usuarioController.loginConFirebase.bind(usuarioController));
+usuarioRouter.post('/login-firebase', limiteAuth, firebaseAuthMiddleware, validarDto(LoginFirebaseDTO, { permitirBodyVacio: true }), usuarioController.loginConFirebase.bind(usuarioController));
 usuarioRouter.post('/direccion', authMiddleware, procesarSubidaImagen('imagen'), validarDto(DireccionDTO), usuarioController.registrarDireccion.bind(usuarioController));

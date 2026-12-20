@@ -2,6 +2,8 @@ import { Request, Response } from 'express';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { UsuarioService } from '../services/usuario.service.js';
 import { UsuarioDTO } from '../dtos/usuario/usuario.dto.js';
+import { UsuarioUpdateDTO } from '../dtos/usuario/usuarioUpdate.dto.js';
+import { DireccionDTO } from '../dtos/direccion/direccion.dto.js';
 import { LoginDTO } from '../dtos/usuario/login.dto.js';
 import { DatosEncriptados } from '../auth/jwt.js';
 import { ImagenService } from './../services/imagen.service.js';
@@ -38,7 +40,7 @@ export class UsuarioController {
 
   // 🏠 Registrar dirección
   public registrarDireccion = asyncHandler(async (req: Request, res: Response) => {
-    const direccion = req.body;
+    const direccion = req.body as DireccionDTO;
     const imagen = req.file as Express.Multer.File;
 
     if (imagen) {
@@ -85,7 +87,7 @@ export class UsuarioController {
       return res.status(401).json({ message: 'Usuario no autenticado' });
     }
 
-    const usuario: UsuarioDTO = req.body;
+    const usuario: UsuarioUpdateDTO = req.body;
     const file = req.file as Express.Multer.File | undefined;
 
     // 📸 Si hay imagen, subir a Cloudinary

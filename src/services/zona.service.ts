@@ -38,7 +38,7 @@ export class ZonaService {
     return zona;
   }
 
-  async update(id: number, data: { nombre?: string; localidades?: number[] }) {
+  async update(id: number, data: Partial<ZonaDTO>) {
     // Validación: que la zona exista
     const zona = await this.prisma.zona.findUnique({ where: { id_zona: id } });
     if (!zona) throw new CustomError('Zona con id ' + id + ' no encontrada', 404);

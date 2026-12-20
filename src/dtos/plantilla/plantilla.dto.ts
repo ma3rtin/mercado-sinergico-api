@@ -1,5 +1,14 @@
+import { Type } from 'class-transformer';
 import { CaracteristicaDTO } from './caracteristica.dto.js';
-import { ArrayMinSize, IsArray, IsInt, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  ValidateNested,
+} from 'class-validator';
 
 interface CaracteristicaData {
   id?: number;
@@ -28,6 +37,8 @@ export class PlantillaDTO {
     @IsArray({ message: 'Las opciones deben ser un array' })
     @IsNotEmpty({ message: 'Las características no deben estar vacías' })
     @ArrayMinSize(1, { message: 'Las características no deben estar vacías' })
+    @ValidateNested({ each: true })
+    @Type(() => CaracteristicaDTO)
     caracteristicas!: CaracteristicaDTO[];
 
     constructor(data?: PlantillaData) {
