@@ -2,6 +2,7 @@ import { MarcaService } from '../services/marca.service.js';
 import { Request, Response } from 'express';
 import { CustomError } from '../errors/custom.error.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { MarcaDTO } from '../dtos/marca.dto.js';
 
 export class MarcaController {
   constructor(private service: MarcaService) {}
@@ -26,7 +27,7 @@ export class MarcaController {
   });
 
   public create = asyncHandler(async (req: Request, res: Response) => {
-    const { nombre } = req.body;
+    const { nombre } = req.body as MarcaDTO;
     const newMarca = await this.service.create(nombre);
     res.status(201).json(newMarca);
   });
@@ -37,7 +38,7 @@ export class MarcaController {
       throw new CustomError('ID inválido', 400);
     }
 
-    const { nombre } = req.body;
+    const { nombre } = req.body as MarcaDTO;
     const updatedMarca = await this.service.update(id, nombre);
     res.status(200).json(updatedMarca);
   });

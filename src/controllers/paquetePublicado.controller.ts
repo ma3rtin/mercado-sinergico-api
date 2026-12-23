@@ -4,6 +4,10 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { parseEnteroPositivo } from '../utils/numeros.js';
 import { CustomError } from '../errors/custom.error.js';
 import { esAdminRequest } from '../utils/auth.js';
+import { PaquetePublicadoDTO } from '../dtos/paquete/paquetePublicado.dto.js';
+import { PaquetePublicadoUpdateDTO } from '../dtos/paquete/paquetePublicadoUpdate.dto.js';
+import { MarcarPedidosEnCaminoDTO } from '../dtos/paquete/marcarPedidosEnCamino.dto.js';
+import { ArchivarDTO } from '../dtos/common/archivar.dto.js';
 
 export class PaquetePublicadoController {
   constructor(private service: PaquetePublicadoService) { }
@@ -129,11 +133,11 @@ export class PaquetePublicadoController {
   });
 
   create = asyncHandler(async (req: Request, res: Response) => {
-    const paquetePublicadoDTO = req.body;
+    const paquetePublicadoDTO = req.body as PaquetePublicadoDTO;
     if (!paquetePublicadoDTO)
       throw new CustomError('Paquete no proporcionado', 400);
 
-    const paquetePublicado = await this.service.create(paquetePublicadoDTO);
+    const paquetePublicado = await this.service.create(paquetePublicadoDTO, req.file?.buffer);
     if (!paquetePublicado) throw new CustomError('Error al crear paquete', 400);
 
     res.status(201).json(paquetePublicado);
@@ -144,7 +148,8 @@ export class PaquetePublicadoController {
     const idNum = Number(id);
     if (!id || isNaN(idNum)) throw new CustomError('Id de paquete no proporcionado o inválido', 400);
 
-    const paquetePublicado = await this.service.update(idNum, req.body);
+    const paquetePublicadoDTO = req.body as PaquetePublicadoUpdateDTO;
+    const paquetePublicado = await this.service.update(idNum, paquetePublicadoDTO, req.file?.buffer);
     if (!paquetePublicado)
       throw new CustomError('Error al actualizar paquete', 400);
 
@@ -247,8 +252,9 @@ export class PaquetePublicadoController {
     const idNum = Number(id);
     if (!id || isNaN(idNum)) throw new CustomError('Id de publicación no proporcionado o inválido', 400);
 
-    const pedidoIds: number[] = Array.isArray(req.body.pedidoIds)
-      ? req.body.pedidoIds.map(Number)
+    const dto = req.body as MarcarPedidosEnCaminoDTO;
+    const pedidoIds: number[] = Array.isArray(dto?.pedidoIds)
+      ? dto.pedidoIds.map(Number)
       : [];
 
     const result = await this.service.marcarPedidosEnCamino(idNum, pedidoIds);
@@ -279,7 +285,7 @@ export class PaquetePublicadoController {
     const idNum = Number(id);
     if (!id || isNaN(idNum)) throw new CustomError('Id de publicación no proporcionado o inválido', 400);
 
-    const { archivado } = req.body;
+    const { archivado } = req.body as ArchivarDTO;
     if (typeof archivado !== 'boolean') {
       throw new CustomError('El campo "archivado" debe ser un booleano', 400);
     }

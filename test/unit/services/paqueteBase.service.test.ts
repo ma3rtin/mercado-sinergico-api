@@ -489,7 +489,6 @@ describe("PaqueteBaseService", () => {
         descripcion: "Desc",
         categoria_id: 1,
         tipo: TipoPaquete.ENERGICO,
-        productos: [],
         imagen_url: "",
         marcaId: 1,
       };
@@ -507,7 +506,6 @@ describe("PaqueteBaseService", () => {
         descripcion: "Desc",
         categoria_id: 1,
         tipo: TipoPaquete.SINERGICO,
-        productos: [],
         imagen_url: "",
         marcaId: 1,
       };
@@ -698,6 +696,121 @@ describe("PaqueteBaseService", () => {
       expect(mockPaqueteBaseCount).toHaveBeenCalledWith({
         where: mockPaqueteBaseFindMany.mock.calls[0][0].where,
       });
+    });
+  });
+
+  describe("update con productos en una sola transacción (issue #90)", () => {
+    it("permite cambiar el tipo del paquete y sincronizar productos del tipo nuevo en la misma transacción", async () => {
+      const {
+        mockPaqueteBaseFindUnique,
+        mockPaqueteBaseUpdate,
+        mockPaqueteBaseProductoDeleteMany,
+        mockPaqueteBaseProductoCreateMany,
+        mockProductoFindMany,
+        mockTransaction,
+      } = require("../../../src/prisma/client").__mocks;
+
+      // El paquete guardado hoy es SINERGICO y se cambia a ENERGICO con productos ENERGICO
+      mockPaqueteBaseFindUnique.mockResolvedValueOnce({
+        id_paquete_base: 7,
+        tipo: "SINERGICO",
+      });
+      mockProductoFindMany
+        .mockResolvedValueOnce([
+          { id_producto: 10, nombre: "Galaxy S23", archivado: false },
+          { id_producto: 20, nombre: "LG OLED", archivado: false },
+        ])
+        .mockResolvedValueOnce([]); // sin incompatibles para ENERGICO
+
+      const dto: PaqueteBaseDTO = {
+        nombre: "Pack Energico",
+        descripcion: "Desc",
+        categoria_id: 1,
+        marcaId: 2,
+        imagen_url: "https://example.test/img.webp",
+        tipo: TipoPaquete.ENERGICO,
+        productos: [10, 20],
+      };
+
+      const res = await service.update(7, dto);
+
+      expect(res).toHaveProperty("id_paquete_base");
+      expect(mockTransaction).toHaveBeenCalledTimes(1);
+      expect(mockPaqueteBaseUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id_paquete_base: 7 },
+          data: expect.objectContaining({ tipo: TipoPaquete.ENERGICO }),
+        })
+      );
+      expect(mockPaqueteBaseProductoDeleteMany).toHaveBeenCalledWith({
+        where: { paqueteBaseId: 7 },
+      });
+      expect(mockPaqueteBaseProductoCreateMany).toHaveBeenCalledWith({
+        data: [
+          { paqueteBaseId: 7, productoId: 10 },
+          { paqueteBaseId: 7, productoId: 20 },
+        ],
+      });
+    });
+
+    it("rechaza con 400 sin abrir transacción si los productos no coinciden con el tipo nuevo del payload", async () => {
+      const {
+        mockPaqueteBaseFindUnique,
+        mockProductoFindMany,
+        mockTransaction,
+      } = require("../../../src/prisma/client").__mocks;
+
+      mockPaqueteBaseFindUnique.mockResolvedValueOnce({
+        id_paquete_base: 7,
+        tipo: "SINERGICO",
+      });
+      mockProductoFindMany
+        .mockResolvedValueOnce([
+          { id_producto: 10, nombre: "iPhone Sinérgico", archivado: false },
+        ])
+        .mockResolvedValueOnce([{ nombre: "iPhone Sinérgico" }]);
+
+      const dto: PaqueteBaseDTO = {
+        nombre: "Pack Energico",
+        descripcion: "Desc",
+        categoria_id: 1,
+        marcaId: 2,
+        imagen_url: "",
+        tipo: TipoPaquete.ENERGICO,
+        productos: [10],
+      };
+
+      await expect(service.update(7, dto)).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringContaining("Un paquete ENÉRGICO solo puede contener productos ENÉRGICOS"),
+      });
+      expect(mockTransaction).not.toHaveBeenCalled();
+    });
+
+    it("si productos es undefined, no modifica la lista de productos y valida el tipo contra los ya vinculados", async () => {
+      const {
+        mockPaqueteBaseProductoFindMany,
+        mockPaqueteBaseProductoDeleteMany,
+        mockPaqueteBaseUpdate,
+        mockTransaction,
+      } = require("../../../src/prisma/client").__mocks;
+
+      mockPaqueteBaseProductoFindMany.mockResolvedValueOnce([]);
+
+      const dto: PaqueteBaseDTO = {
+        nombre: "Solo datos",
+        descripcion: "Desc",
+        categoria_id: 1,
+        marcaId: 2,
+        imagen_url: "",
+        tipo: TipoPaquete.SINERGICO,
+      };
+
+      await service.update(7, dto);
+
+      expect(mockTransaction).not.toHaveBeenCalled();
+      expect(mockPaqueteBaseProductoDeleteMany).not.toHaveBeenCalled();
+      expect(mockPaqueteBaseUpdate).toHaveBeenCalledTimes(1);
     });
   });
 });
