@@ -16,6 +16,10 @@ const ORDEN_PRODUCTOS: Record<string, Prisma.ProductoOrderByWithRelationInput> =
   'precio-asc': { precio: 'asc' },
   'precio-desc': { precio: 'desc' },
   'mas-stock': { stock: 'desc' },
+  'stock-asc': { stock: 'asc' },
+  'stock-desc': { stock: 'desc' },
+  'marca-asc': { marca: { nombre: 'asc' } },
+  'marca-desc': { marca: { nombre: 'desc' } },
 };
 
 // El id como desempate deja la paginacion estable: sin el, dos productos con
@@ -25,6 +29,36 @@ const DESEMPATE: Prisma.ProductoOrderByWithRelationInput = { id_producto: 'asc' 
 function construirOrderBy(orden?: string): Prisma.ProductoOrderByWithRelationInput[] {
   const criterio = orden ? ORDEN_PRODUCTOS[orden] : undefined;
   return criterio ? [criterio, DESEMPATE] : [DESEMPATE];
+}
+
+function construirOrderBySql(orden?: string): Prisma.Sql {
+  switch (orden) {
+    case 'recientes':
+      return Prisma.sql`p."createdAt" DESC, p."id_producto" ASC`;
+    case 'a-z':
+      return Prisma.sql`p."nombre" ASC, p."id_producto" ASC`;
+    case 'z-a':
+      return Prisma.sql`p."nombre" DESC, p."id_producto" ASC`;
+    case 'precio-asc':
+      return Prisma.sql`p."precio" ASC, p."id_producto" ASC`;
+    case 'precio-desc':
+      return Prisma.sql`p."precio" DESC, p."id_producto" ASC`;
+    case 'mas-stock':
+    case 'stock-desc':
+      return Prisma.sql`p."stock" DESC NULLS LAST, p."id_producto" ASC`;
+    case 'stock-asc':
+      return Prisma.sql`p."stock" ASC NULLS LAST, p."id_producto" ASC`;
+    case 'marca-asc':
+      return Prisma.sql`m."nombre" ASC NULLS LAST, p."id_producto" ASC`;
+    case 'marca-desc':
+      return Prisma.sql`m."nombre" DESC NULLS LAST, p."id_producto" ASC`;
+    default:
+      return Prisma.sql`p."id_producto" ASC`;
+  }
+}
+
+function escaparPatronLike(valor: string): string {
+  return valor.replace(/[\\%_]/g, '\\$&');
 }
 
 export class ProductoService {
@@ -38,11 +72,17 @@ export class ProductoService {
     categorias?: number[],
     marcas?: number[],
     precioMin?: number,
-    precioMax?: number
+    precioMax?: number,
+    tipo?: TipoPaquete
   ): Prisma.ProductoWhereInput {
     const where: Prisma.ProductoWhereInput = {};
     if (name) {
-      where.nombre = { contains: name, mode: 'insensitive' };
+      where.OR = [
+        { nombre: { contains: escaparPatronLike(name), mode: 'insensitive' } },
+        { descripcion: { contains: escaparPatronLike(name), mode: 'insensitive' } },
+        { marca: { nombre: { contains: escaparPatronLike(name), mode: 'insensitive' } } },
+        { categoria: { nombre: { contains: escaparPatronLike(name), mode: 'insensitive' } } },
+      ];
     }
     if (!includeArchived) {
       where.archivado = false;
@@ -62,7 +102,81 @@ export class ProductoService {
         where.precio.lte = precioMax;
       }
     }
+    if (tipo) {
+      where.tipo = tipo;
+    }
     return where;
+  }
+
+  private async obtenerPaginaIdsOrdenadosPorPaquetes(params: {
+    name?: string;
+    skip?: number;
+    take?: number;
+    includeArchived: boolean;
+    categorias?: number[];
+    marcas?: number[];
+    precioMin?: number;
+    precioMax?: number;
+    orden?: string;
+    tipo?: TipoPaquete;
+    ordenEstricto?: boolean;
+  }): Promise<Array<{ id_producto: number; cantPaquetes: number }>> {
+    const condiciones: Prisma.Sql[] = [Prisma.sql`TRUE`];
+
+    if (params.name) {
+      const patron = `%${escaparPatronLike(params.name)}%`;
+      condiciones.push(
+        Prisma.sql`(p."nombre" ILIKE ${patron} ESCAPE '\\' OR COALESCE(p."descripcion", '') ILIKE ${patron} ESCAPE '\\' OR COALESCE(m."nombre", '') ILIKE ${patron} ESCAPE '\\' OR COALESCE(c."nombre", '') ILIKE ${patron} ESCAPE '\\')`
+      );
+    }
+    if (!params.includeArchived) {
+      condiciones.push(Prisma.sql`p."archivado" = false`);
+    }
+    if (params.categorias && params.categorias.length > 0) {
+      condiciones.push(Prisma.sql`p."categoria_id" IN (${Prisma.join(params.categorias)})`);
+    }
+    if (params.marcas && params.marcas.length > 0) {
+      condiciones.push(Prisma.sql`p."marca_id" IN (${Prisma.join(params.marcas)})`);
+    }
+    if (params.precioMin !== undefined) {
+      condiciones.push(Prisma.sql`p."precio" >= ${params.precioMin}`);
+    }
+    if (params.precioMax !== undefined) {
+      condiciones.push(Prisma.sql`p."precio" <= ${params.precioMax}`);
+    }
+    if (params.tipo) {
+      condiciones.push(Prisma.sql`p."tipo" = CAST(${params.tipo} AS "TipoPaquete")`);
+    }
+
+    const ahora = new Date();
+    const orderBySecundario = construirOrderBySql(params.orden);
+    const orderByFinal = params.ordenEstricto
+      ? orderBySecundario
+      : Prisma.sql`COUNT(pp."id_paquete_publicado") DESC, ${orderBySecundario}`;
+    const limitSql = params.take !== undefined ? Prisma.sql`LIMIT ${params.take}` : Prisma.empty;
+    const offsetSql = params.skip !== undefined ? Prisma.sql`OFFSET ${params.skip}` : Prisma.empty;
+
+    return this.prisma.$queryRaw<Array<{ id_producto: number; cantPaquetes: number }>>(Prisma.sql`
+      SELECT p."id_producto",
+             COUNT(pp."id_paquete_publicado")::int AS "cantPaquetes"
+      FROM "Producto" p
+      LEFT JOIN "Marca" m
+        ON m."id_marca" = p."marca_id"
+      LEFT JOIN "Categoria" c
+        ON c."id_categoria" = p."categoria_id"
+      LEFT JOIN "PaqueteBaseProducto" pbp
+        ON pbp."productoId" = p."id_producto"
+      LEFT JOIN "PaquetePublicado" pp
+        ON pp."paqueteBaseId" = pbp."paqueteBaseId"
+       AND pp."estadoId" = ${ESTADO_PAQUETE.ACTIVO}
+       AND pp."archivado" = false
+       AND pp."fecha_fin" >= ${ahora}
+      WHERE ${Prisma.join(condiciones, ' AND ')}
+      GROUP BY p."id_producto", m."nombre"
+      ORDER BY ${orderByFinal}
+      ${limitSql}
+      ${offsetSql}
+    `);
   }
 
   public async getAll(
@@ -74,10 +188,58 @@ export class ProductoService {
     marcas?: number[],
     precioMin?: number,
     precioMax?: number,
-    orden?: string
+    orden?: string,
+    tipo?: TipoPaquete,
+    ordenEstricto = false
   ) {
+    const esPaginado = skip !== undefined || take !== undefined;
+    if (esPaginado && typeof this.prisma.$queryRaw === 'function') {
+      const filasPagina = await this.obtenerPaginaIdsOrdenadosPorPaquetes({
+        name,
+        skip,
+        take,
+        includeArchived,
+        categorias,
+        marcas,
+        precioMin,
+        precioMax,
+        orden,
+        tipo,
+        ordenEstricto,
+      });
+
+      if (filasPagina.length === 0) {
+        return [];
+      }
+
+      const idsPagina = filasPagina.map((f) => Number(f.id_producto));
+      const productosPagina = await this.prisma.producto.findMany({
+        where: { id_producto: { in: idsPagina } },
+        include: {
+          categoria: true,
+          marca: true,
+          _count: {
+            select: { variantes: true },
+          },
+        },
+      });
+
+      const productosPorId = new Map(productosPagina.map((p) => [p.id_producto, p]));
+      return filasPagina
+        .map((fila) => {
+          const producto = productosPorId.get(Number(fila.id_producto));
+          if (!producto) return null;
+          return new ProductoItemListaDTO({
+            ...producto,
+            variantes: Array.from({ length: producto._count.variantes }),
+            cantPaquetes: Number(fila.cantPaquetes ?? 0),
+          });
+        })
+        .filter((dto): dto is ProductoItemListaDTO => dto !== null);
+    }
+
     const where = this.construirWhereProductos(
-      name, includeArchived, categorias, marcas, precioMin, precioMax
+      name, includeArchived, categorias, marcas, precioMin, precioMax, tipo
     );
 
     const productos = await this.prisma.producto.findMany({
@@ -114,21 +276,10 @@ export class ProductoService {
           },
         },
       },
-      // NOTA: skip/take NO se aplican a nivel de query para poder ordenar en
-      // memoria por cantPaquetes (ver abajo). Solo se mantiene el orderBy secundario.
       orderBy: construirOrderBy(orden),
     });
 
-    // Se trae el set completo (filtrado por where) para poder ordenar en memoria
-    // por cantPaquetes: este conteo sale de una relación filtrada con _count +
-    // where anidado, que Prisma no permite usar en orderBy. Traer todo a memoria
-    // es aceptable dado el tamaño actual del catálogo. PENDIENTE a futuro: si el
-    // catálogo crece, migrar a un approach que ordene por el conteo sin cargar
-    // todo en memoria (p. ej. índice materializado o query agregada con apenas
-    // la página de ids a devolver).
     const conPaquetes = productos.map((p) => {
-      // El @@unique([productoId, paqueteBaseId]) del schema garantiza que cada
-      // paqueteBase aparece una sola vez por producto: no hace falta deduplicar.
       const paquetesActivos = (p.paquetes ?? []).reduce(
         (acc, paq) => acc + (paq.paqueteBase?._count.publicados ?? 0),
         0,
@@ -143,12 +294,10 @@ export class ProductoService {
       };
     });
 
-    // ORDEN PRIMARIO en memoria: los que tienen paquetes activos primero.
-    // Array.sort es ESTABLE, así que dentro de cada grupo se conserva el orden
-    // secundario (criterio de la UI + id_producto asc) que ya trae Prisma.
-    conPaquetes.sort((a, b) => b.cantPaquetes - a.cantPaquetes);
+    if (!ordenEstricto) {
+      conPaquetes.sort((a, b) => b.cantPaquetes - a.cantPaquetes);
+    }
 
-    // Paginación sobre el array ya ordenado (equivale al skip/take de Prisma).
     const desde = skip ?? 0;
     const hasta = skip !== undefined && take !== undefined ? skip + take : undefined;
     return conPaquetes.slice(desde, hasta).map((r) => r.dto);
@@ -160,10 +309,11 @@ export class ProductoService {
     categorias?: number[],
     marcas?: number[],
     precioMin?: number,
-    precioMax?: number
+    precioMax?: number,
+    tipo?: TipoPaquete
   ): Promise<number> {
     const where = this.construirWhereProductos(
-      name, includeArchived, categorias, marcas, precioMin, precioMax
+      name, includeArchived, categorias, marcas, precioMin, precioMax, tipo
     );
     return this.prisma.producto.count({ where });
   }

@@ -7,6 +7,7 @@ import { ImagenService } from '../services/imagen.service.js';
 import { CustomError } from '../errors/custom.error.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { esAdminRequest } from '../utils/auth.js';
+import { parseEnteroPositivo } from '../utils/numeros.js';
 
 export class PaqueteController {
   constructor(
@@ -20,8 +21,57 @@ export class PaqueteController {
       return res.status(403).json({ message: 'Acceso denegado' });
     }
     const includeArchived = esAdmin && req.query.includeArchived === 'true';
-    const paquetes = await this.paqueteService.getAll(includeArchived);
+
+    const pageVal = req.query.page;
+    const limitVal = req.query.limit;
+
+    const pageParseado = pageVal !== undefined ? parseEnteroPositivo(pageVal) : undefined;
+    if (pageVal !== undefined && pageParseado === null) {
+      return res.status(400).json({ message: 'El parámetro "page" debe ser un número entero mayor o igual a 1' });
+    }
+    const page = pageParseado ?? undefined;
+
+    const limitParseado = limitVal !== undefined ? parseEnteroPositivo(limitVal) : undefined;
+    if (limitVal !== undefined && (limitParseado === null || (limitParseado ?? 0) > 100)) {
+      return res.status(400).json({ message: 'El parámetro "limit" debe ser un número entero entre 1 y 100' });
+    }
+    const limit = limitParseado ?? undefined;
+
+    const searchRaw = (req.query.search ?? req.query.name) as string | undefined;
+    const search =
+      typeof searchRaw === 'string' && searchRaw.trim().length > 0
+        ? searchRaw.trim()
+        : undefined;
+    const tipoRaw =
+      typeof req.query.tipo === 'string' ? req.query.tipo.trim().toUpperCase() : undefined;
+    const tipo =
+      tipoRaw === TipoPaquete.SINERGICO || tipoRaw === TipoPaquete.ENERGICO
+        ? (tipoRaw as TipoPaquete)
+        : undefined;
+    const orden = typeof req.query.orden === 'string' && req.query.orden.trim().length > 0
+      ? req.query.orden.trim()
+      : undefined;
+
+    const skip = page && limit ? (page - 1) * limit : undefined;
+    const take = limit;
+
+    const usaParametrosExtras =
+      skip !== undefined ||
+      take !== undefined ||
+      search !== undefined ||
+      tipo !== undefined ||
+      orden !== undefined;
+
+    const paquetes = usaParametrosExtras
+      ? await this.paqueteService.getAll(includeArchived, skip, take, search, tipo, orden)
+      : await this.paqueteService.getAll(includeArchived);
     if (!paquetes) throw new CustomError('Paquetes no encontrados', 404);
+
+    if (page !== undefined && limit !== undefined) {
+      const total = await this.paqueteService.countAll(includeArchived, search, tipo);
+      res.setHeader('X-Total-Count', total);
+      res.setHeader('Access-Control-Expose-Headers', 'X-Total-Count');
+    }
 
     res.status(200).json(paquetes);
   });

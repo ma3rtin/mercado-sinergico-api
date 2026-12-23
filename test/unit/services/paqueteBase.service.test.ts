@@ -6,6 +6,7 @@ jest.mock("../../../src/prisma/client", () => {
   const mockPaqueteBaseCreate = jest.fn();
   const mockPaqueteBaseFindUnique = jest.fn();
   const mockPaqueteBaseFindMany = jest.fn();
+  const mockPaqueteBaseCount = jest.fn();
   const mockPaqueteBaseUpdate = jest.fn();
   const mockPaqueteBaseDelete = jest.fn();
   const mockCategoriaFindUnique = jest.fn();
@@ -39,6 +40,7 @@ jest.mock("../../../src/prisma/client", () => {
         create: mockPaqueteBaseCreate,
         findUnique: mockPaqueteBaseFindUnique,
         findMany: mockPaqueteBaseFindMany,
+        count: mockPaqueteBaseCount,
         update: mockPaqueteBaseUpdate,
         delete: mockPaqueteBaseDelete,
       },
@@ -55,6 +57,7 @@ jest.mock("../../../src/prisma/client", () => {
       mockPaqueteBaseCreate,
       mockPaqueteBaseFindUnique,
       mockPaqueteBaseFindMany,
+      mockPaqueteBaseCount,
       mockPaqueteBaseUpdate,
       mockPaqueteBaseDelete,
       mockCategoriaFindUnique,
@@ -80,6 +83,7 @@ describe("PaqueteBaseService", () => {
       mockPaqueteBaseCreate,
       mockPaqueteBaseFindUnique,
       mockPaqueteBaseFindMany,
+      mockPaqueteBaseCount,
       mockPaqueteBaseUpdate,
       mockPaqueteBaseDelete,
       mockPaqueteBaseProductoCreateMany,
@@ -660,6 +664,38 @@ describe("PaqueteBaseService", () => {
       mockPaqueteBaseFindUnique.mockResolvedValueOnce(null);
 
       await expect(service.duplicar(999)).rejects.toThrow("Paquete con id=999 no encontrado");
+    });
+  });
+
+  describe("getAll y countAll (paginación y búsqueda server-side)", () => {
+    it("aplica skip, take, search, tipo y orden y comparte el mismo where con countAll", async () => {
+      const { mockPaqueteBaseFindMany, mockPaqueteBaseCount } =
+        require("../../../src/prisma/client").__mocks;
+      mockPaqueteBaseFindMany.mockResolvedValueOnce([]);
+      mockPaqueteBaseCount.mockResolvedValueOnce(25);
+
+      await service.getAll(false, 12, 12, "Combo", TipoPaquete.ENERGICO, "a-z");
+      const total = await service.countAll(false, "Combo", TipoPaquete.ENERGICO);
+
+      expect(total).toBe(25);
+      expect(mockPaqueteBaseFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 12,
+          take: 12,
+          orderBy: [{ nombre: "asc" }, { id_paquete_base: "desc" }],
+          where: {
+            archivado: false,
+            tipo: TipoPaquete.ENERGICO,
+            OR: [
+              { nombre: { contains: "Combo", mode: "insensitive" } },
+              { descripcion: { contains: "Combo", mode: "insensitive" } },
+            ],
+          },
+        })
+      );
+      expect(mockPaqueteBaseCount).toHaveBeenCalledWith({
+        where: mockPaqueteBaseFindMany.mock.calls[0][0].where,
+      });
     });
   });
 

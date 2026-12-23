@@ -46,9 +46,26 @@ export class PaquetePublicadoController {
       ? (req.query.estados as string).split(',')
       : undefined;
     const orden = req.query.orden ? (req.query.orden as string) : undefined;
+    const searchRaw = (req.query.search ?? req.query.name) as string | undefined;
+    const search =
+      typeof searchRaw === 'string' && searchRaw.trim().length > 0
+        ? searchRaw.trim()
+        : undefined;
+    const estadoNombreRaw = esAdmin
+      ? ((req.query.estadoNombre ?? req.query.estado) as string | undefined)
+      : undefined;
+    const estadoNombre =
+      typeof estadoNombreRaw === 'string' && estadoNombreRaw.trim().length > 0
+        ? estadoNombreRaw.trim()
+        : undefined;
 
     const skip = page && limit ? (page - 1) * limit : undefined;
     const take = limit;
+
+    const extras =
+      search !== undefined || estadoNombre !== undefined
+        ? ([search, estadoNombre] as const)
+        : ([] as const);
 
     const paquetes = await this.service.getAll(
       skip,
@@ -60,7 +77,8 @@ export class PaquetePublicadoController {
       estados,
       orden,
       incluirCerrados,
-      esAdmin
+      esAdmin,
+      ...extras
     );
 
     if (!paquetes) throw new CustomError('Paquetes no encontrados', 404);
@@ -72,7 +90,8 @@ export class PaquetePublicadoController {
         marcas,
         tiposPaquete,
         estados,
-        incluirCerrados
+        incluirCerrados,
+        ...extras
       );
       res.setHeader('X-Total-Count', total);
       res.setHeader('Access-Control-Expose-Headers', 'X-Total-Count');

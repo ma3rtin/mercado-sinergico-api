@@ -135,18 +135,16 @@ export class PaquetePublicadoService {
 
   // ─── Queries ─────────────────────────────────────────────────────────────────
 
-  async getAll(
-    skip?: number,
-    take?: number,
+  private construirWhere(
     includeArchived = false,
     categorias?: number[],
     marcas?: number[],
     tiposPaquete?: string[],
     estados?: string[],
-    orden?: string,
     incluirCerrados = false,
-    esAdmin = false
-  ) {
+    search?: string,
+    estadoNombre?: string
+  ): Prisma.PaquetePublicadoWhereInput {
     const where: Prisma.PaquetePublicadoWhereInput = {};
     if (!includeArchived) {
       where.archivado = false;
@@ -178,9 +176,9 @@ export class PaquetePublicadoService {
       where.tipo = { in: tiposPaquete as TipoPaquete[] };
     }
 
-    if (estados && estados.length > 0) {
-      const andConditions: Prisma.PaquetePublicadoWhereInput[] = [];
+    const andConditions: Prisma.PaquetePublicadoWhereInput[] = [];
 
+    if (estados && estados.length > 0) {
       estados.forEach((est) => {
         if (est === 'por-cerrar') {
           const hoy = new Date();
@@ -189,8 +187,8 @@ export class PaquetePublicadoService {
           andConditions.push({
             fecha_fin: {
               gte: hoy,
-              lte: dentroDe5Dias
-            }
+              lte: dentroDe5Dias,
+            },
           });
         }
         if (est === 'recien-abiertos') {
@@ -200,23 +198,69 @@ export class PaquetePublicadoService {
           andConditions.push({
             fecha_inicio: {
               gte: hace7Dias,
-              lte: hoy
-            }
+              lte: hoy,
+            },
           });
         }
         if (est === 'populares') {
           andConditions.push({
             cant_usuarios_registrados: {
-              gte: 10
-            }
+              gte: 10,
+            },
           });
         }
       });
-
-      if (andConditions.length > 0) {
-        where.AND = andConditions;
-      }
     }
+
+    if (search) {
+      andConditions.push({
+        OR: [
+          { nombre: { contains: search, mode: 'insensitive' } },
+          { paqueteBase: { nombre: { contains: search, mode: 'insensitive' } } },
+          { paqueteBase: { descripcion: { contains: search, mode: 'insensitive' } } },
+          { paqueteBase: { marca: { nombre: { contains: search, mode: 'insensitive' } } } },
+          { paqueteBase: { categoria: { nombre: { contains: search, mode: 'insensitive' } } } },
+        ],
+      });
+    }
+
+    if (estadoNombre) {
+      andConditions.push({
+        estado: { nombre: { equals: estadoNombre, mode: 'insensitive' } },
+      });
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
+    }
+
+    return where;
+  }
+
+  async getAll(
+    skip?: number,
+    take?: number,
+    includeArchived = false,
+    categorias?: number[],
+    marcas?: number[],
+    tiposPaquete?: string[],
+    estados?: string[],
+    orden?: string,
+    incluirCerrados = false,
+    esAdmin = false,
+    search?: string,
+    estadoNombre?: string
+  ) {
+    const where = this.construirWhere(
+      includeArchived,
+      categorias,
+      marcas,
+      tiposPaquete,
+      estados,
+      incluirCerrados,
+      search,
+      estadoNombre
+    );
 
     const paquetes = await this.prisma.paquetePublicado.findMany({
       orderBy: construirOrderByPaquetes(orden),
@@ -229,7 +273,7 @@ export class PaquetePublicadoService {
             marca: true,
             categoria: true,
             productos: true,
-          }
+          },
         },
         estado: true,
         pedidos: esAdmin ? this._includePedidosAdmin : this._includePedidosPublico,
@@ -247,75 +291,20 @@ export class PaquetePublicadoService {
     marcas?: number[],
     tiposPaquete?: string[],
     estados?: string[],
-    incluirCerrados = false
+    incluirCerrados = false,
+    search?: string,
+    estadoNombre?: string
   ): Promise<number> {
-    const where: Prisma.PaquetePublicadoWhereInput = {};
-    if (!includeArchived) {
-      where.archivado = false;
-    }
-    if (!incluirCerrados) {
-      where.estadoId = ESTADO_PAQUETE.ACTIVO;
-      where.fecha_fin = { gte: new Date() };
-    }
-
-    const paqueteBaseConditions: Prisma.PaqueteBaseWhereInput = {};
-    let hasPaqueteBaseConditions = false;
-
-    if (categorias && categorias.length > 0) {
-      paqueteBaseConditions.categoria_id = { in: categorias };
-      hasPaqueteBaseConditions = true;
-    }
-    if (marcas && marcas.length > 0) {
-      paqueteBaseConditions.marcaId = { in: marcas };
-      hasPaqueteBaseConditions = true;
-    }
-
-    if (hasPaqueteBaseConditions) {
-      where.paqueteBase = paqueteBaseConditions;
-    }
-    if (tiposPaquete && tiposPaquete.length > 0) {
-      where.tipo = { in: tiposPaquete as TipoPaquete[] };
-    }
-
-    if (estados && estados.length > 0) {
-      const andConditions: Prisma.PaquetePublicadoWhereInput[] = [];
-
-      estados.forEach((est) => {
-        if (est === 'por-cerrar') {
-          const hoy = new Date();
-          const dentroDe5Dias = new Date(hoy);
-          dentroDe5Dias.setDate(hoy.getDate() + 5);
-          andConditions.push({
-            fecha_fin: {
-              gte: hoy,
-              lte: dentroDe5Dias
-            }
-          });
-        }
-        if (est === 'recien-abiertos') {
-          const hoy = new Date();
-          const hace7Dias = new Date(hoy);
-          hace7Dias.setDate(hoy.getDate() - 7);
-          andConditions.push({
-            fecha_inicio: {
-              gte: hace7Dias,
-              lte: hoy
-            }
-          });
-        }
-        if (est === 'populares') {
-          andConditions.push({
-            cant_usuarios_registrados: {
-              gte: 10
-            }
-          });
-        }
-      });
-
-      if (andConditions.length > 0) {
-        where.AND = andConditions;
-      }
-    }
+    const where = this.construirWhere(
+      includeArchived,
+      categorias,
+      marcas,
+      tiposPaquete,
+      estados,
+      incluirCerrados,
+      search,
+      estadoNombre
+    );
 
     return this.prisma.paquetePublicado.count({ where });
   }

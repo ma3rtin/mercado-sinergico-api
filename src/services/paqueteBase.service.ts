@@ -3,23 +3,79 @@ import { prisma } from '../prisma/client.js';
 import { CustomError } from '../errors/custom.error.js';
 import { Prisma } from '@prisma/client';
 
+const ORDEN_PAQUETES_BASE: Record<string, Prisma.PaqueteBaseOrderByWithRelationInput> = {
+  recientes: { createdAt: 'desc' },
+  'a-z': { nombre: 'asc' },
+  'z-a': { nombre: 'desc' },
+};
+
+const DESEMPATE_PAQUETES_BASE: Prisma.PaqueteBaseOrderByWithRelationInput = {
+  id_paquete_base: 'desc',
+};
+
+function construirOrderByPaquetesBase(
+  orden?: string
+): Prisma.PaqueteBaseOrderByWithRelationInput[] {
+  const criterio = orden ? ORDEN_PAQUETES_BASE[orden] : undefined;
+  return criterio ? [criterio, DESEMPATE_PAQUETES_BASE] : [DESEMPATE_PAQUETES_BASE];
+}
+
 export class PaqueteBaseService {
   private prisma = prisma;
 
-  public async getAll(includeArchived = false) {
+  private construirWhere(
+    includeArchived = false,
+    search?: string,
+    tipo?: TipoPaquete
+  ): Prisma.PaqueteBaseWhereInput {
     const where: Prisma.PaqueteBaseWhereInput = {};
     if (!includeArchived) {
       where.archivado = false;
     }
+    if (search) {
+      where.OR = [
+        { nombre: { contains: search, mode: 'insensitive' } },
+        { descripcion: { contains: search, mode: 'insensitive' } },
+      ];
+    }
+    if (tipo) {
+      where.tipo = tipo;
+    }
+    return where;
+  }
+
+  public async getAll(
+    includeArchived = false,
+    skip?: number,
+    take?: number,
+    search?: string,
+    tipo?: TipoPaquete,
+    orden?: string
+  ) {
+    const where = this.construirWhere(includeArchived, search, tipo);
 
     return this.prisma.paqueteBase.findMany({
       where,
+      ...(skip !== undefined && { skip }),
+      ...(take !== undefined && { take }),
+      ...(orden !== undefined || skip !== undefined || take !== undefined
+        ? { orderBy: construirOrderByPaquetesBase(orden) }
+        : {}),
       include: {
         productos: {
           include: { producto: true },
         },
       },
     });
+  }
+
+  public async countAll(
+    includeArchived = false,
+    search?: string,
+    tipo?: TipoPaquete
+  ): Promise<number> {
+    const where = this.construirWhere(includeArchived, search, tipo);
+    return this.prisma.paqueteBase.count({ where });
   }
 
   public async getById(id: number) {
