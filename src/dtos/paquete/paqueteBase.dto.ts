@@ -59,6 +59,7 @@ export class PaqueteBaseDTO {
   @IsArray()
   @IsNumber({}, { each: true, message: 'Cada producto debe ser un número' })
   @Transform(({ value }) => {
+    if (value === undefined) return undefined;
     if (!value) return [];
     if (Array.isArray(value)) return value.map(Number);
     if (typeof value === 'string' && value.includes(',')) {

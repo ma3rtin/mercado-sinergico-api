@@ -145,6 +145,80 @@ export class PaqueteBaseService {
     });
   }
 
+  private async validarProductosParaTipo(
+    productosId: number[],
+    tipo?: 'ENERGICO' | 'SINERGICO' | null
+  ): Promise<void> {
+    if (productosId.some((id) => !Number.isInteger(id) || id <= 0)) {
+      throw new CustomError('Los productosId deben ser enteros positivos', 400);
+    }
+
+    if (new Set(productosId).size !== productosId.length) {
+      throw new CustomError('La lista de productos no puede contener duplicados', 400);
+    }
+
+    if (productosId.length === 0) return;
+
+    const productosExistentes = await this.prisma.producto.findMany({
+      where: {
+        id_producto: { in: productosId },
+      },
+      select: { id_producto: true, nombre: true, archivado: true },
+    });
+
+    if (productosExistentes.length !== productosId.length) {
+      throw new CustomError(
+        'Uno o más productos seleccionados no existen.',
+        400
+      );
+    }
+
+    const productosArchivados = productosExistentes.filter((p) => p.archivado);
+    if (productosArchivados.length > 0) {
+      const nombres = productosArchivados.map((p) => p.nombre).join(', ');
+      throw new CustomError(
+        `No se pueden agregar productos archivados a un paquete base: ${nombres}`,
+        400
+      );
+    }
+
+    if (tipo === 'ENERGICO') {
+      const incompatibles = await this.prisma.producto.findMany({
+        where: {
+          id_producto: { in: productosId },
+          OR: [{ tipo: { not: 'ENERGICO' } }, { tipo: null }],
+        },
+        select: { nombre: true },
+      });
+
+      if (incompatibles.length > 0) {
+        const nombres = incompatibles.map((p) => p.nombre).join(', ');
+        throw new CustomError(
+          `Un paquete ENÉRGICO solo puede contener productos ENÉRGICOS. Incompatibles: ${nombres}`,
+          400
+        );
+      }
+    }
+
+    if (tipo === 'SINERGICO') {
+      const incompatibles = await this.prisma.producto.findMany({
+        where: {
+          id_producto: { in: productosId },
+          tipo: 'ENERGICO',
+        },
+        select: { nombre: true },
+      });
+
+      if (incompatibles.length > 0) {
+        const nombres = incompatibles.map((p) => p.nombre).join(', ');
+        throw new CustomError(
+          `Un paquete SINÉRGICO solo puede contener productos SINÉRGICOS. Incompatibles: ${nombres}`,
+          400
+        );
+      }
+    }
+  }
+
   public async update(id: number, data: PaqueteBaseDTO) {
     if (data.categoria_id) {
       const categoria = await this.prisma.categoria.findUnique({
@@ -156,28 +230,78 @@ export class PaqueteBaseService {
       }
     }
 
-    // Validar tipo de paquete base y composición de productos actuales
+    const updateData = {
+      nombre: data.nombre,
+      descripcion: data.descripcion,
+      imagen_url: data.imagen_url,
+      tipo: data.tipo,
+      categoria: {
+        connect: { id_categoria: data.categoria_id },
+      },
+      ...(data.marcaId !== undefined && {
+        marca: data.marcaId
+          ? { connect: { id_marca: data.marcaId } }
+          : { disconnect: true },
+      }),
+    };
+
+    // Si llegan productos en el payload, validar contra el tipo efectivo (del payload
+    // o el guardado si no se cambia) y actualizar paquete + productos en una sola transacción.
+    if (data.productos !== undefined) {
+      const paqueteActual = await this.prisma.paqueteBase.findUnique({
+        where: { id_paquete_base: id },
+        select: { id_paquete_base: true, tipo: true },
+      });
+
+      if (!paqueteActual) {
+        throw new CustomError(`Paquete con id=${id} no encontrado`, 404);
+      }
+
+      const tipoEfectivo = data.tipo ?? paqueteActual.tipo;
+      await this.validarProductosParaTipo(data.productos, tipoEfectivo);
+
+      return await this.prisma.$transaction(async (tx) => {
+        const paqueteActualizado = await tx.paqueteBase.update({
+          where: { id_paquete_base: id },
+          data: updateData,
+        });
+
+        await tx.paqueteBaseProducto.deleteMany({
+          where: { paqueteBaseId: id },
+        });
+
+        if (data.productos && data.productos.length > 0) {
+          await tx.paqueteBaseProducto.createMany({
+            data: data.productos.map((productoId) => ({
+              paqueteBaseId: id,
+              productoId,
+            })),
+          });
+        }
+
+        return paqueteActualizado;
+      });
+    }
+
+    // Sin lista de productos en el payload: validar el nuevo tipo contra los productos ya vinculados
     if (data.tipo === 'ENERGICO') {
       const productosVinculados = await this.prisma.paqueteBaseProducto.findMany({
         where: { paqueteBaseId: id },
-        select: { productoId: true }
+        select: { productoId: true },
       });
-      const idsProductos = productosVinculados.map(pv => pv.productoId);
+      const idsProductos = productosVinculados.map((pv) => pv.productoId);
 
       if (idsProductos.length > 0) {
         const productosIncompatibles = await this.prisma.producto.findMany({
           where: {
             id_producto: { in: idsProductos },
-            OR: [
-              { tipo: { not: 'ENERGICO' } },
-              { tipo: null }
-            ]
+            OR: [{ tipo: { not: 'ENERGICO' } }, { tipo: null }],
           },
-          select: { nombre: true }
+          select: { nombre: true },
         });
 
         if (productosIncompatibles.length > 0) {
-          const nombres = productosIncompatibles.map(p => p.nombre).join(', ');
+          const nombres = productosIncompatibles.map((p) => p.nombre).join(', ');
           throw new CustomError(
             `No se puede cambiar el tipo a ENÉRGICO: el paquete contiene productos incompatibles de tipo SINÉRGICO: ${nombres}`,
             400
@@ -189,9 +313,9 @@ export class PaqueteBaseService {
     if (data.tipo === 'SINERGICO') {
       const productosVinculados = await this.prisma.paqueteBaseProducto.findMany({
         where: { paqueteBaseId: id },
-        select: { productoId: true }
+        select: { productoId: true },
       });
-      const idsProductos = productosVinculados.map(pv => pv.productoId);
+      const idsProductos = productosVinculados.map((pv) => pv.productoId);
 
       if (idsProductos.length > 0) {
         const productosIncompatibles = await this.prisma.producto.findMany({
@@ -199,11 +323,11 @@ export class PaqueteBaseService {
             id_producto: { in: idsProductos },
             tipo: 'ENERGICO',
           },
-          select: { nombre: true }
+          select: { nombre: true },
         });
 
         if (productosIncompatibles.length > 0) {
-          const nombres = productosIncompatibles.map(p => p.nombre).join(', ');
+          const nombres = productosIncompatibles.map((p) => p.nombre).join(', ');
           throw new CustomError(
             `No se puede cambiar el tipo a SINÉRGICO: el paquete contiene productos incompatibles de tipo ENÉRGICO: ${nombres}`,
             400
@@ -215,20 +339,7 @@ export class PaqueteBaseService {
     try {
       return await this.prisma.paqueteBase.update({
         where: { id_paquete_base: id },
-        data: {
-          nombre: data.nombre,
-          descripcion: data.descripcion,
-          imagen_url: data.imagen_url,
-          tipo: data.tipo,
-          categoria: {
-            connect: { id_categoria: data.categoria_id },
-          },
-          ...(data.marcaId !== undefined && {
-            marca: data.marcaId
-              ? { connect: { id_marca: data.marcaId } }
-              : { disconnect: true },
-          }),
-        },
+        data: updateData,
       });
     } catch {
       throw new CustomError(`Paquete con id=${id} no encontrado`, 404);
@@ -278,67 +389,7 @@ export class PaqueteBaseService {
       throw new CustomError('Paquete no encontrado', 404);
     }
 
-    // Validar existencia de productos y que no estén archivados
-    if (productosId.length > 0) {
-      const productosExistentes = await this.prisma.producto.findMany({
-        where: {
-          id_producto: { in: productosId },
-        },
-        select: { id_producto: true, nombre: true, archivado: true },
-      });
-
-      if (productosExistentes.length !== productosId.length) {
-        throw new CustomError(
-          'Uno o más productos seleccionados no existen.',
-          400
-        );
-      }
-
-      const productosArchivados = productosExistentes.filter((p) => p.archivado);
-      if (productosArchivados.length > 0) {
-        const nombres = productosArchivados.map((p) => p.nombre).join(', ');
-        throw new CustomError(
-          `No se pueden agregar productos archivados a un paquete base: ${nombres}`,
-          400
-        );
-      }
-    }
-
-    if (paquete.tipo === 'ENERGICO' && productosId.length > 0) {
-      const incompatibles = await this.prisma.producto.findMany({
-        where: {
-          id_producto: { in: productosId },
-          OR: [{ tipo: { not: 'ENERGICO' } }, { tipo: null }],
-        },
-        select: { nombre: true },
-      });
-
-      if (incompatibles.length > 0) {
-        const nombres = incompatibles.map(p => p.nombre).join(', ');
-        throw new CustomError(
-          `Un paquete ENÉRGICO solo puede contener productos ENÉRGICOS. Incompatibles: ${nombres}`,
-          400
-        );
-      }
-    }
-
-    if (paquete.tipo === 'SINERGICO' && productosId.length > 0) {
-      const incompatibles = await this.prisma.producto.findMany({
-        where: {
-          id_producto: { in: productosId },
-          tipo: 'ENERGICO',
-        },
-        select: { nombre: true },
-      });
-
-      if (incompatibles.length > 0) {
-        const nombres = incompatibles.map(p => p.nombre).join(', ');
-        throw new CustomError(
-          `Un paquete SINÉRGICO solo puede contener productos SINÉRGICOS. Incompatibles: ${nombres}`,
-          400
-        );
-      }
-    }
+    await this.validarProductosParaTipo(productosId, paquete.tipo);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.paqueteBaseProducto.deleteMany({
