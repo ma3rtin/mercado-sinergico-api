@@ -386,6 +386,17 @@ describe("ProductoService", () => {
   });
 
   describe("countAll", () => {
+    // Sin escapar, % y _ son comodines y el total no coincide con las páginas armadas en SQL.
+    it("el conteo busca %, _ y \\ como texto literal", async () => {
+      const { mockProductoCount } = require("../../../src/prisma/client").__mocks;
+      mockProductoCount.mockResolvedValueOnce(0);
+
+      await service.countAll("a%b_c\\d");
+
+      const { where } = mockProductoCount.mock.calls.at(-1)[0];
+      expect(where.OR[0].nombre.contains).toBe("a\\%b\\_c\\\\d");
+    });
+
     it("debería llamar a prisma.producto.count con los filtros indicados", async () => {
       const { mockProductoCount } = require("../../../src/prisma/client").__mocks;
       await service.countAll(undefined, false, [1, 2], [3], 100, 500);

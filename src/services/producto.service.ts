@@ -78,10 +78,10 @@ export class ProductoService {
     const where: Prisma.ProductoWhereInput = {};
     if (name) {
       where.OR = [
-        { nombre: { contains: name, mode: 'insensitive' } },
-        { descripcion: { contains: name, mode: 'insensitive' } },
-        { marca: { nombre: { contains: name, mode: 'insensitive' } } },
-        { categoria: { nombre: { contains: name, mode: 'insensitive' } } },
+        { nombre: { contains: escaparPatronLike(name), mode: 'insensitive' } },
+        { descripcion: { contains: escaparPatronLike(name), mode: 'insensitive' } },
+        { marca: { nombre: { contains: escaparPatronLike(name), mode: 'insensitive' } } },
+        { categoria: { nombre: { contains: escaparPatronLike(name), mode: 'insensitive' } } },
       ];
     }
     if (!includeArchived) {
