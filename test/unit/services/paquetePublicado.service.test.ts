@@ -943,7 +943,16 @@ describe("PaquetePublicadoService", () => {
     });
   });
 
-  describe("exportarFabrica y exportarLogistica — exclusión de CANCELADO (8)", () => {
+  describe("exportarFabrica y exportarLogistica — consistencia de estados (T-054)", () => {
+    const crearDetalle = (cantidad: number) => [
+      {
+        productoId: 10,
+        cantidad,
+        producto: { nombre: "Prod A", marca: { nombre: "M1" } },
+        variante: { sku: "SKU-A", opciones: [] },
+      },
+    ];
+
     const mockPaqueteReportes = {
       id_paquete_publicado: 5,
       paqueteBase: { nombre: "Pack Enérgico" },
@@ -964,40 +973,69 @@ describe("PaquetePublicadoService", () => {
               localidad: { nombre: "Palermo" },
             },
           },
-          detalles: [{ productoId: 10, cantidad: 2, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+          detalles: crearDetalle(2),
         },
         {
           id_pedido: 2,
           estadoId: ESTADO_PEDIDO.RESERVADO,
           estado: { nombre: "Reservado" },
           usuario: { nombre: "Juan Reservado", telefono: "222", email: "juan@test.com", direccion: null },
-          detalles: [{ productoId: 10, cantidad: 3, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+          detalles: crearDetalle(3),
         },
         {
           id_pedido: 3,
-          estadoId: ESTADO_PEDIDO.CANCELADO,
-          estado: { nombre: "Cancelado" },
-          usuario: { nombre: "Pedro Cancelado", telefono: "333", email: "pedro@test.com", direccion: null },
-          detalles: [{ productoId: 10, cantidad: 99, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+          estadoId: ESTADO_PEDIDO.EN_PREPARACION,
+          estado: { nombre: "En preparación" },
+          usuario: { nombre: "Mia Preparacion", telefono: "666", email: "mia@test.com", direccion: null },
+          detalles: crearDetalle(4),
         },
         {
           id_pedido: 4,
-          estadoId: ESTADO_PEDIDO.PENDIENTE,
-          estado: { nombre: "Pendiente" },
-          usuario: { nombre: "Sofi Pendiente", telefono: "444", email: "sofi@test.com", direccion: null },
-          detalles: [{ productoId: 10, cantidad: 50, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+          estadoId: ESTADO_PEDIDO.EN_CAMINO,
+          estado: { nombre: "En camino" },
+          usuario: { nombre: "Leo Camino", telefono: "777", email: "leo@test.com", direccion: null },
+          detalles: crearDetalle(5),
         },
         {
           id_pedido: 5,
+          estadoId: ESTADO_PEDIDO.RECIBIDO,
+          estado: { nombre: "Recibido" },
+          usuario: { nombre: "Eva Recibido", telefono: "888", email: "eva@test.com", direccion: null },
+          detalles: crearDetalle(6),
+        },
+        {
+          id_pedido: 6,
+          estadoId: ESTADO_PEDIDO.CANCELADO,
+          estado: { nombre: "Cancelado" },
+          usuario: { nombre: "Pedro Cancelado", telefono: "333", email: "pedro@test.com", direccion: null },
+          detalles: crearDetalle(99),
+        },
+        {
+          id_pedido: 7,
+          estadoId: ESTADO_PEDIDO.PENDIENTE,
+          estado: { nombre: "Pendiente" },
+          usuario: { nombre: "Sofi Pendiente", telefono: "444", email: "sofi@test.com", direccion: null },
+          detalles: crearDetalle(50),
+        },
+        {
+          id_pedido: 8,
           estadoId: ESTADO_PEDIDO.REEMBOLSADO,
           estado: { nombre: "Reembolsado" },
           usuario: { nombre: "Luis Reembolso", telefono: "555", email: "luis@test.com", direccion: null },
-          detalles: [{ productoId: 10, cantidad: 40, producto: { nombre: "Prod A", marca: { nombre: "M1" } }, variante: { sku: "SKU-A", opciones: [] } }],
+          detalles: crearDetalle(40),
         },
       ],
     };
 
-    it("exportarFabrica incluye PAGADO y RESERVADO pero excluye PENDIENTE, REEMBOLSADO y CANCELADO", async () => {
+    const CANTIDAD_ESPERADA = 2 + 3 + 4 + 5 + 6; // 20 unidades activas (sin 99 + 50 + 40)
+
+    it("incluye un pedido por cada estado definido en ESTADO_PEDIDO", () => {
+      const estadosMock = mockPaqueteReportes.pedidos.map((p) => p.estadoId).sort((a, b) => a - b);
+      const estadosDefinidos = Object.values(ESTADO_PEDIDO).sort((a, b) => a - b);
+      expect(estadosMock).toEqual(estadosDefinidos);
+    });
+
+    it("exportarFabrica incluye solo estados activos y excluye PENDIENTE, REEMBOLSADO y CANCELADO", async () => {
       const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
       mockPaquetePublicadoFindUnique.mockResolvedValue(mockPaqueteReportes);
 
@@ -1006,13 +1044,13 @@ describe("PaquetePublicadoService", () => {
       const rows = XLSX.utils.sheet_to_json<any[]>(wb.Sheets["Consolidado"], { header: 1 });
 
       const filaCantidadPedidos = rows.find((r) => r[0] === "Pedidos Aprobados");
-      expect(filaCantidadPedidos?.[1]).toBe(2);
+      expect(filaCantidadPedidos?.[1]).toBe(5);
 
       const filaSku = rows.find((r) => r[0] === "SKU-A");
-      expect(filaSku?.[4]).toBe(5); // 2 (Pagado) + 3 (Reservado), sin los 99 Cancelados
+      expect(filaSku?.[4]).toBe(CANTIDAD_ESPERADA);
     });
 
-    it("exportarLogistica excluye CANCELADO y etiqueta correctamente los pedidos RESERVADO", async () => {
+    it("exportarLogistica excluye PENDIENTE, REEMBOLSADO y CANCELADO y etiqueta los 5 estados activos", async () => {
       const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
       mockPaquetePublicadoFindUnique.mockResolvedValue(mockPaqueteReportes);
 
@@ -1020,19 +1058,57 @@ describe("PaquetePublicadoService", () => {
       const wb = XLSX.read(buffer, { type: "buffer" });
       const rows = XLSX.utils.sheet_to_json<any[]>(wb.Sheets["Logistica"], { header: 1 });
 
+      const filaCantidadPedidos = rows.find((r) => r[0] === "Pedidos Aprobados");
+      expect(filaCantidadPedidos?.[1]).toBe(5);
+
       const compradores = rows.map((r) => r[1]);
       expect(compradores).toContain("Ana Pagado");
       expect(compradores).toContain("Juan Reservado");
+      expect(compradores).toContain("Mia Preparacion");
+      expect(compradores).toContain("Leo Camino");
+      expect(compradores).toContain("Eva Recibido");
       expect(compradores).not.toContain("Pedro Cancelado");
       expect(compradores).not.toContain("Sofi Pendiente");
       expect(compradores).not.toContain("Luis Reembolso");
 
       const filaPagado = rows.find((r) => r[1] === "Ana Pagado");
       expect(filaPagado?.[4]).toBe("Av. Santa Fe 1234, Palermo");
-      expect(filaPagado?.[4]).not.toBe("N/A");
+      expect(filaPagado?.[9]).toBe("Pagado");
 
-      const filaReservado = rows.find((r) => r[1] === "Juan Reservado");
-      expect(filaReservado?.[9]).toBe("Reservado");
+      expect(rows.find((r) => r[1] === "Juan Reservado")?.[9]).toBe("Reservado");
+      expect(rows.find((r) => r[1] === "Mia Preparacion")?.[9]).toBe("En preparación");
+      expect(rows.find((r) => r[1] === "Leo Camino")?.[9]).toBe("En camino");
+      expect(rows.find((r) => r[1] === "Eva Recibido")?.[9]).toBe("Recibido");
+    });
+
+    it("exportarFabrica y exportarLogistica cuentan exactamente las mismas unidades y pedidos con un pedido en cada estado", async () => {
+      const { mockPaquetePublicadoFindUnique } = require("../../../src/prisma/client").__mocks;
+      mockPaquetePublicadoFindUnique.mockResolvedValue(mockPaqueteReportes);
+
+      const bufferFabrica = await service.exportarFabrica(5);
+      const wbFabrica = XLSX.read(bufferFabrica, { type: "buffer" });
+      const rowsFabrica = XLSX.utils.sheet_to_json<any[]>(wbFabrica.Sheets["Consolidado"], { header: 1 });
+      const headerFabricaIdx = rowsFabrica.findIndex((r) => r[0] === "SKU");
+      const totalUnidadesFabrica = rowsFabrica
+        .slice(headerFabricaIdx + 1)
+        .filter((r) => typeof r[4] === "number")
+        .reduce((acc, r) => acc + r[4], 0);
+      const pedidosFabrica = rowsFabrica.find((r) => r[0] === "Pedidos Aprobados")?.[1];
+
+      const bufferLogistica = await service.exportarLogistica(5);
+      const wbLogistica = XLSX.read(bufferLogistica, { type: "buffer" });
+      const rowsLogistica = XLSX.utils.sheet_to_json<any[]>(wbLogistica.Sheets["Logistica"], { header: 1 });
+      const headerLogisticaIdx = rowsLogistica.findIndex((r) => r[0] === "ID Pedido");
+      const totalUnidadesLogistica = rowsLogistica
+        .slice(headerLogisticaIdx + 1)
+        .filter((r) => typeof r[8] === "number")
+        .reduce((acc, r) => acc + r[8], 0);
+      const pedidosLogistica = rowsLogistica.find((r) => r[0] === "Pedidos Aprobados")?.[1];
+
+      expect(pedidosFabrica).toBe(5);
+      expect(pedidosLogistica).toBe(pedidosFabrica);
+      expect(totalUnidadesFabrica).toBe(CANTIDAD_ESPERADA);
+      expect(totalUnidadesLogistica).toBe(totalUnidadesFabrica);
     });
   });
 });
